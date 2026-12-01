@@ -1,4 +1,4 @@
-// 企业成片工作台 · 第一版本机服务
+// 企业成片工作台 · 本机服务
 // 运行：node server.js，然后在浏览器打开 http://localhost:8686
 import http from 'node:http';
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
 import { renderJob, probeMaterial } from './lib/render.js';
 import { version as ffVersion, run } from './lib/ff.js';
+import * as plan from './lib/plan.js';
 
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
@@ -26,6 +27,14 @@ preferFull(config);
 let products = load('products', DEFAULT_PRODUCTS);
 let materials = load('materials', []);
 let jobs = load('jobs', []);
+let accounts = load('accounts', [
+  { id: 'a_dy1', plat: 'douyin', name: '抖音主号（示例）' },
+  { id: 'a_ks1', plat: 'kuaishou', name: '快手主号（示例）' },
+  { id: 'a_sph1', plat: 'shipinhao', name: '视频号（示例）' }
+]);
+let library = load('library', []); // 手动存进文案库的文案；出过片的文案自动算进文案库
+const PLATS = { douyin: '抖音', kuaishou: '快手', shipinhao: '视频号' };
+const cartable = (p, plat) => !p || !p.carts || p.carts[plat] !== false;
 jobs.forEach(j => { if (j.status === 'running' || j.status === 'queued') { j.status = 'failed'; j.error = '程序重启，任务中断了，请重新生成'; } });
 save('jobs', jobs);
 
@@ -52,39 +61,41 @@ function sendFile(req, res, file, download) {
 const safeJoin = (base, rel) => { const p = path.join(base, decodeURIComponent(rel)); return p.startsWith(base) ? p : null; };
 const productById = id => products.find(p => p.id === id) || null;
 
-// ---------- 文案拆句、自动配素材 ----------
-function splitSentences(paragraphs) {
-  const segs = [];
-  for (const p of paragraphs) {
-    const parts = String(p.text).split(/(?<=[。！？!?；;])/).map(s => s.trim()).filter(s => s.replace(/[。！？!?；;\s]/g, '').length);
-    // 太短的句子并到上一句，避免画面闪得太快
-    for (const s of parts) {
-      const last = segs[segs.length - 1];
-      if (last && last.role === p.role && s.length < 8) last.text += s; else segs.push({ role: p.role, text: s });
-    }
-  }
-  return segs;
+// ---------- 文案库：手动存的 + 出过片的 ----------
+function libraryPool() {
+  const fromJobs = jobs.filter(j => j.status !== 'failed').map(j => ({ id: j.id, kind: 'video', text: j.script, head: (j.paragraphs?.[0]?.text) || j.script.slice(0, 30), paragraphs: j.paragraphs || [{ role: '', text: j.script }], productId: j.productId, nature: j.nature, account: j.account, createdAt: j.createdAt, output: j.output, status: j.status }));
+  const saved = library.map(l => ({ ...l, kind: 'saved', text: l.paragraphs.map(p => p.text).join(''), head: l.paragraphs[0]?.text || '' }));
+  return [...saved, ...fromJobs].map(x => ({ ...x, simText: plan.simText(x.paragraphs) }));
 }
-function autoAssign(segments, product) {
-  const usable = materials.filter(m => m.status !== 'disabled');
-  const prodMats = usable.filter(m => product && m.productId === product.id);
-  const general = usable.filter(m => !m.productId || !product || m.productId !== product.id).filter(m => !m.productId);
-  const used = new Map();
-  let gi = 0, pi = 0, prev = null;
-  const isProductRole = r => /方案|卖点|用法|产品|下单|小黄车/.test(r || '');
-  return segments.map(seg => {
-    let pick = null;
-    if (product && prodMats.length && (isProductRole(seg.role) || seg.text.includes(product.short))) {
-      pick = prodMats[pi++ % prodMats.length];
-    } else if (general.length) {
-      const scored = general.map(m => ({ m, s: (m.tags || []).filter(t => t && seg.text.includes(t)).length * 10 - (used.get(m.id) || 0) * 3 - (m.id === prev ? 100 : 0) + (m.type === 'video' ? 1 : 0) }))
-        .sort((a, b) => b.s - a.s);
-      pick = scored[0].s > 0 ? scored[0].m : null;
-      if (!pick) { for (let k = 0; k < general.length; k++) { const c = general[(gi + k) % general.length]; if (c.id !== prev) { pick = c; gi += k + 1; break; } } }
-    }
-    if (pick) { used.set(pick.id, (used.get(pick.id) || 0) + 1); prev = pick.id; }
-    return { ...seg, materialId: pick ? pick.id : null };
-  });
+
+// ---------- 批量：写文案、去重、分账号、配画面 ----------
+function finishItem(it, { product, nature, pool, batch }) {
+  const text = it.paragraphs.map(p => p.text).join('');
+  const st = plan.simText(it.paragraphs);
+  const others = batch.filter(o => o !== it);
+  const simLib = plan.mostSimilar(st, pool);
+  const simBatch = plan.mostSimilar(st, others.map((o, k) => ({ simText: plan.simText(o.paragraphs), label: '本批另一条' })));
+  it.textSim = simLib.v >= simBatch.v ? { v: simLib.v, with: simLib.item ? (simLib.item.kind === 'video' ? '已出片 ' + simLib.item.head.slice(0, 12) : '文案库 ' + simLib.item.head.slice(0, 12)) : '' } : { v: simBatch.v, with: '本批另一条' };
+  const checks = check(text, product, nature);
+  it.red = checks.filter(c => c.level === 'red').map(c => c.title);
+  it.amber = checks.filter(c => c.level === 'amber').map(c => c.title);
+  it.secs = plan.estSeconds(it.paragraphs);
+  return it;
+}
+function overlapAll(items) {
+  for (const it of items) {
+    let best = { v: 0, with: '' };
+    for (const o of items) if (o !== it) { const v = plan.jaccard(it.shotSet, o.shotSet); if (v > best.v) best = { v, with: '本批另一条' }; }
+    for (const j of jobs) if (j.status !== 'failed' && j.shotSet) { const v = plan.jaccard(it.shotSet, j.shotSet); if (v > best.v) best = { v, with: '已出片「' + (j.title || '').slice(0, 10) + '」' }; }
+    it.shotOverlap = best;
+    if (it.keep === undefined) it.keep = !it.red.length && best.v < 0.6 && it.textSim.v < 0.6;
+  }
+  return items;
+}
+function planItem(it, { product, usage, seed }) {
+  it.segments = plan.assign(plan.splitSentences(it.paragraphs.filter(p => p.text.trim())), { product, materials, account: it.account, usage, seed });
+  it.shotSet = plan.shotSetOf(it.segments, materials);
+  return it;
 }
 
 // ---------- 出片任务排队，一次做一条 ----------
@@ -103,9 +114,23 @@ async function pump() {
   save('jobs', jobs); busy = false; pump();
 }
 
+function createJob(body) {
+  const segs = (body.segments || []).filter(s => String(s.text || '').trim());
+  if (!segs.length) throw new Error('没有要合成的文案');
+  const product = productById(body.productId);
+  const segments = segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null, start: Number(s.start) || 0 }));
+  const paragraphs = body.paragraphs?.length ? body.paragraphs : segments.map(s => ({ role: s.role, text: s.text }));
+  const script = segments.map(s => s.text).join('');
+  const job = { id: newId('j'), title: String(body.title || segs[0].text.slice(0, 14)), productId: body.productId || null, nature: body.nature || 'daihuo',
+    account: body.account || null, batchId: body.batchId || null, voice: body.voice || config.voice, segments, paragraphs, script,
+    shotSet: plan.shotSetOf(segments, materials), status: 'queued', progress: 0, step: '排队中', createdAt: Date.now(), mock: !config.apiKey,
+    checks: check(script, product, body.nature).filter(c => c.level !== 'ok').map(c => c.title), confirmedRisk: body.confirmedRisk || null };
+  jobs.push(job); save('jobs', jobs); pump(); return job;
+}
+
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ config: publicConfig(), products, materials, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ config: publicConfig(), products, materials, accounts, plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
     for (const k of ['textModel', 'ttsModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
@@ -134,6 +159,7 @@ const routes = {
     let p = productById(body.id);
     if (!p) { p = { id: newId('p_') }; products.push(p); }
     for (const k of fields) p[k] = String(body[k] ?? p[k] ?? '').trim();
+    if (body.carts) p.carts = Object.fromEntries(Object.keys(PLATS).map(k => [k, !!body.carts[k]]));
     save('products', products); return p;
   },
   'DELETE /api/products': async (body, q) => { products = products.filter(p => p.id !== q.get('id')); save('products', products); return { ok: true }; },
@@ -151,16 +177,99 @@ const routes = {
   },
   'POST /api/scripts': async body => ({ versions: await ai.writeScripts(config, { ...body, product: productById(body.productId) }), mock: !config.apiKey }),
   'POST /api/rewrite': async body => ({ text: await ai.rewrite(config, { ...body, product: productById(body.productId) }), mock: !config.apiKey }),
-  'POST /api/check': async body => ({ items: check(String(body.text || ''), productById(body.productId), body.nature) }),
-  'POST /api/assign': async body => ({ segments: autoAssign(splitSentences(body.paragraphs || []), productById(body.productId)) }),
+  'POST /api/check': async body => {
+    const items = check(String(body.text || ''), productById(body.productId), body.nature);
+    const st = body.paragraphs ? plan.simText(body.paragraphs) : String(body.text || '');
+    const best = plan.mostSimilar(st, libraryPool());
+    return { items, sim: { v: best.v, with: best.item ? best.item.head.slice(0, 20) : '' } };
+  },
+  'POST /api/assign': async body => {
+    const segments = plan.assign(plan.splitSentences((body.paragraphs || []).filter(p => String(p.text || '').trim())), { product: productById(body.productId), materials, account: body.account || null, usage: plan.usageFrom(jobs), seed: jobs.length });
+    return { segments };
+  },
   'POST /api/render': async body => {
     const segs = (body.segments || []).filter(s => String(s.text || '').trim());
     if (!segs.length) throw new Error('没有要合成的文案');
-    const job = { id: newId('j'), title: String(body.title || segs[0].text.slice(0, 14)), productId: body.productId || null, nature: body.nature || 'daihuo',
-      voice: body.voice || config.voice, segments: segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null })),
-      script: segs.map(s => s.text).join(''), status: 'queued', progress: 0, step: '排队中', createdAt: Date.now(), mock: !config.apiKey, checks: check(segs.map(s => s.text).join(''), productById(body.productId), body.nature).filter(c => c.level !== 'ok').map(c => c.title), confirmedRisk: body.confirmedRisk || null };
-    jobs.push(job); save('jobs', jobs); pump(); return job;
+    return createJob(body);
   },
+  'POST /api/render/batch': async body => {
+    const items = (body.items || []).filter(it => it.segments?.length);
+    if (!items.length) throw new Error('没有勾选要合成的视频');
+    const batchId = newId('b');
+    const created = items.map((it, k) => createJob({ ...it, confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, productId: body.productId, nature: body.nature, batchId }));
+    return { batchId, count: created.length };
+  },
+  'POST /api/batch': async body => {
+    const product = productById(body.productId), nature = body.nature || 'daihuo';
+    const count = Math.min(20, Math.max(1, Number(body.count) || 5));
+    const accs = accounts.filter(a => (body.accountIds || []).includes(a.id));
+    if (!accs.length) throw new Error('至少选一个发布账号');
+    const eligible = nature === 'daihuo' ? accs.filter(a => cartable(product, a.plat)) : accs;
+    if (!eligible.length) throw new Error('选中的账号所在平台都没有上架这个产品，带货视频没有账号可发。可以去「产品与事实」里改上架平台，或换成科普、引流。');
+    const pool = libraryPool().filter(x => !body.productId || !x.productId || x.productId === body.productId);
+    const avoid = pool.slice(-40).map(x => x.head).filter(Boolean);
+    // 多写几条，挑和文案库最不像的
+    const extra = Math.min(5, Math.ceil(count * 0.4));
+    const cands = await ai.writeScripts(config, { product, nature, band: body.band, source: body.source, reference: body.reference, count: count + extra, avoid, seed: jobs.length + library.length });
+    const heads = new Set(pool.map(x => x.head));
+    const scored = cands.map(c => ({ c, v: plan.mostSimilar(plan.simText(c.paragraphs), pool).v + (heads.has(c.paragraphs[0]?.text) ? 1 : 0) }));
+    const chosen = [];
+    for (const x of scored.sort((a, b) => a.v - b.v)) {
+      if (chosen.length >= count) break;
+      const head = x.c.paragraphs[0]?.text || '';
+      if (chosen.some(o => o.paragraphs[0]?.text === head)) continue;
+      chosen.push(x.c);
+    }
+    while (chosen.length < count && scored.length) chosen.push(scored[chosen.length % scored.length].c);
+    const usage = plan.usageFrom(jobs);
+    const batch = chosen.map((c, i) => ({ id: newId('i'), title: c.title, paragraphs: c.paragraphs, account: eligible[i % eligible.length].id, voice: body.voices?.length ? body.voices[i % body.voices.length] : config.voice }));
+    batch.forEach((it, i) => planItem(it, { product, usage, seed: i * 5 + jobs.length }));
+    batch.forEach(it => finishItem(it, { product, nature, pool, batch }));
+    overlapAll(batch);
+    const skipped = accs.filter(a => !eligible.includes(a)).map(a => `${PLATS[a.plat]} · ${a.name}`);
+    const general = materials.filter(m => m.status === 'ok' && !m.productId);
+    const shots = general.reduce((a, m) => a + (m.type === 'video' ? Math.max(1, Math.floor(m.duration / plan.SHOT_BUCKET)) : 1), 0);
+    const need = Math.round(batch.reduce((a, it) => a + it.segments.length, 0) / batch.length);
+    const gap = shots < need * 2 ? `素材库里的通用素材只能切出约 ${shots} 个不同镜头，而每条视频要 ${need} 个左右，这批视频之间画面会大量重复。建议多传一些企业实拍（鸡舍、饮水、喂料、人员操作等），每段 10 秒以上更好。` : '';
+    return { items: batch, mock: !config.apiKey, skipped, gap };
+  },
+  // 批量里改了某一条：重新配画面并重新算相似度
+  'POST /api/batch/replan': async body => {
+    const product = productById(body.productId), nature = body.nature || 'daihuo';
+    const items = body.items || [], i = Number(body.index);
+    const usage = plan.usageFrom(jobs);
+    items.forEach((it, k) => { if (k !== i) for (const key of it.shotSet || []) { const e = usage[key] = usage[key] || { total: 0, byAccount: {} }; e.total++; e.byAccount[it.account] = 0; } });
+    if (body.rewrite) {
+      const pool = libraryPool();
+      const avoid = [...pool.slice(-30).map(x => x.head), ...items.map(x => x.paragraphs[0]?.text)].filter(Boolean);
+      const [c] = await ai.writeScripts(config, { product, nature, band: body.band, source: body.source, count: 1, avoid, seed: Date.now() % 97 });
+      items[i] = { ...items[i], title: c.title, paragraphs: c.paragraphs };
+    }
+    if (!body.keepShots) planItem(items[i], { product, usage, seed: Date.now() % 50 });
+    else items[i].shotSet = plan.shotSetOf(items[i].segments, materials);
+    const pool = libraryPool();
+    items.forEach(it => { delete it.keep; finishItem(it, { product, nature, pool, batch: items }); });
+    overlapAll(items);
+    items.forEach((it, k) => { if (body.keeps && body.keeps[k] !== undefined && k !== i) it.keep = body.keeps[k]; });
+    return { items };
+  },
+  'GET /api/library': async () => libraryPool().map(({ simText, ...x }) => x).sort((a, b) => b.createdAt - a.createdAt),
+  'POST /api/library': async body => {
+    const paragraphs = (body.paragraphs || []).filter(p => String(p.text || '').trim());
+    if (!paragraphs.length) throw new Error('文案是空的');
+    const item = { id: newId('l'), paragraphs, productId: body.productId || null, nature: body.nature || '', note: body.note || '', createdAt: Date.now() };
+    library.push(item); save('library', library); return item;
+  },
+  'DELETE /api/library': async (body, q) => { library = library.filter(l => l.id !== q.get('id')); save('library', library); return { ok: true }; },
+  'POST /api/accounts': async body => {
+    if (!PLATS[body.plat]) throw new Error('请选择平台');
+    if (!String(body.name || '').trim()) throw new Error('请填写账号名称');
+    let a = accounts.find(x => x.id === body.id);
+    if (!a) { a = { id: newId('a_') }; accounts.push(a); }
+    a.plat = body.plat; a.name = String(body.name).trim(); a.note = String(body.note || '').trim();
+    save('accounts', accounts); return a;
+  },
+  'DELETE /api/accounts': async (body, q) => { accounts = accounts.filter(a => a.id !== q.get('id')); save('accounts', accounts); return { ok: true }; },
   'GET /api/job': async (body, q) => jobs.find(j => j.id === q.get('id')) || null,
   'DELETE /api/jobs': async (body, q) => {
     const j = jobs.find(x => x.id === q.get('id'));

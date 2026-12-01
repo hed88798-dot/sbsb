@@ -72,7 +72,7 @@ async function makeShot(cfg, seg, i, dir) {
   if (m && m.type === 'video') {
     const src = path.join(MEDIA, m.file);
     const len = m.duration || 0;
-    const ss = len > seg.dur + 1 ? ((i * 3.7) % (len - seg.dur)).toFixed(2) : '0';
+    const ss = len > seg.dur + 0.5 ? Math.max(0, Math.min(seg.start ?? ((i * 3.7) % (len - seg.dur)), len - seg.dur - 0.2)).toFixed(2) : '0';
     await run(cfg.ffmpeg, ['-y', '-ss', ss, '-stream_loop', '-1', '-i', src, '-t', d, '-vf', `${fit},fps=30`, ...enc]);
   } else if (m && m.type === 'image') {
     const src = path.join(MEDIA, m.file);
