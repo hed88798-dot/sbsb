@@ -10,11 +10,11 @@ if ! command -v node >/dev/null 2>&1; then
   open "https://nodejs.org/zh-cn/download"
   read -p "  按回车键关闭…"; exit 1
 fi
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  echo "  没找到 FFmpeg（合成视频要用）。"
+if [ ! -x /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg ] && ! (command -v ffmpeg >/dev/null 2>&1 && ffmpeg -hide_banner -filters 2>/dev/null | grep -q " subtitles "); then
+  echo "  没找到带字幕功能的 FFmpeg（合成视频要用）。"
   if command -v brew >/dev/null 2>&1; then
-    echo "  正在用 Homebrew 安装 FFmpeg，需要几分钟…"
-    brew install ffmpeg
+    echo "  正在用 Homebrew 安装 ffmpeg-full，需要几分钟…"
+    brew install ffmpeg-full
   else
     echo "  请打开「终端」，粘贴下面这行回车，安装 Homebrew 后再双击本文件："
     echo ""

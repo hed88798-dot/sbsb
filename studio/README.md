@@ -5,10 +5,10 @@
 ## 第一次使用
 
 1. **装 Node.js**：打开 https://nodejs.org ，下载 LTS 版本，一路下一步安装。
-2. **装 FFmpeg**（合成视频用）：打开「终端」，依次粘贴下面两行（第一行装 Homebrew，已装过可跳过）：
+2. **装 FFmpeg**（合成视频用；要装 `ffmpeg-full`，普通的 `ffmpeg` 没有字幕功能）：打开「终端」，依次粘贴下面两行（第一行装 Homebrew，已装过可跳过）：
    ```
    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   brew install ffmpeg
+   brew install ffmpeg-full
    ```
    第一行装完后，终端会提示再运行两行 `eval ...` 的命令，照着复制粘贴即可。
 3. **启动**：在 `studio` 文件夹里双击 `start.command`。

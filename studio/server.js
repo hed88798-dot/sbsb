@@ -13,6 +13,16 @@ const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
 let config = { ...DEFAULT_CONFIG, ...load('config', {}) };
+// Homebrew 的普通 ffmpeg 不带字幕功能（libass），装了 ffmpeg-full 就自动用它
+const FULL = '/opt/homebrew/opt/ffmpeg-full/bin/';
+function preferFull(c) {
+  if (fs.existsSync(FULL + 'ffmpeg')) {
+    if (c.ffmpeg === 'ffmpeg') c.ffmpeg = FULL + 'ffmpeg';
+    if (c.ffprobe === 'ffprobe') c.ffprobe = FULL + 'ffprobe';
+  }
+  return c;
+}
+preferFull(config);
 let products = load('products', DEFAULT_PRODUCTS);
 let materials = load('materials', []);
 let jobs = load('jobs', []);
@@ -101,7 +111,7 @@ const routes = {
     for (const k of ['textModel', 'ttsModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
     if (typeof body.apiKey === 'string' && body.apiKey.trim() && !body.apiKey.startsWith('已填写')) next.apiKey = body.apiKey.trim();
     if (body.clearKey) next.apiKey = '';
-    config = next; save('config', config); return publicConfig();
+    config = preferFull(next); save('config', config); return publicConfig();
   },
   'POST /api/test/text': async () => { if (!config.apiKey) throw new Error('还没有填写 API Key'); return { reply: await ai.testText(config) }; },
   'POST /api/test/tts': async body => {
@@ -112,6 +122,7 @@ const routes = {
   },
   'POST /api/test/ffmpeg': async () => {
     const v = await ffVersion(config);
+    if (!v.subtitles) throw new Error('现在用的 FFmpeg 没有字幕功能。请在终端运行 brew install ffmpeg-full，装完后重新启动工作台。');
     const dir = path.join(MEDIA, '_test'); fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 't.ass'), `[Script Info]\nScriptType: v4.00+\nPlayResX: 540\nPlayResY: 960\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: S,${config.font},40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,20,20,20,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:02.00,S,,0,0,0,,字幕测试：中文显示正常\\N兽药字（示例）000000\n`);
     const vf = config.fontsDir ? `subtitles=t.ass:fontsdir='${config.fontsDir}'` : 'subtitles=t.ass';
