@@ -1,0 +1,56 @@
+// 本地数据存储：所有数据都是 data/ 目录下的 JSON 文件，方便备份和查看。
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const DATA = path.join(ROOT, 'data');
+export const MEDIA = path.join(DATA, 'media');
+export const OUTPUTS = path.join(DATA, 'outputs');
+export const JOBS_DIR = path.join(DATA, 'jobs');
+
+for (const d of [DATA, MEDIA, OUTPUTS, JOBS_DIR]) fs.mkdirSync(d, { recursive: true });
+
+const file = name => path.join(DATA, name + '.json');
+
+export function load(name, fallback) {
+  try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); }
+  catch { return structuredClone(fallback); }
+}
+
+export function save(name, value) {
+  const tmp = file(name) + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+  fs.renameSync(tmp, file(name));
+}
+
+export const newId = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+// 默认设置
+export const DEFAULT_CONFIG = {
+  apiKey: '',
+  textModel: 'qwen-plus',
+  ttsModel: 'qwen3-tts-flash',
+  voice: 'Cherry',
+  font: process.platform === 'darwin' ? 'PingFang SC' : 'Noto Sans CJK SC',
+  ffmpeg: 'ffmpeg',
+  ffprobe: 'ffprobe',
+  width: 1080,
+  height: 1920
+};
+
+// 第一次启动时放一个示例产品，方便直接试
+export const DEFAULT_PRODUCTS = [{
+  id: 'p_demo',
+  name: '芪康 黄芪多糖口服液（示例，请替换成真实产品）',
+  short: '芪康',
+  type: '兽用非处方药',
+  animals: '鸡、鸭',
+  approval: '兽药字（示例）000000',
+  ingredient: '黄芪多糖',
+  indication: '用于缓解鸡群应激、增强免疫',
+  usage: '混饮，每 1 升水加 1 毫升，连用 5 天',
+  withdrawal: '0 天',
+  spec: '500 毫升/瓶',
+  sellingPoints: '口服液剂型，直接混饮，不用单独抓鸡；500 毫升一瓶',
+  banned: ''
+}];

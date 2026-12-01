@@ -1,0 +1,9 @@
+{
+  "name": "enterprise-video-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "企业成片工作台：兽药企业短视频 AI 文案、配音、自动剪辑",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}

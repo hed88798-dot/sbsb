@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>企业成片工作台</title>
+<style>
+:root{--ink:#1E2A24;--sub:#5E6B63;--line:#DCE3DE;--bg:#F3F5F2;--card:#fff;--brand:#21523C;--brand2:#2F7553;--soft:#E6EFE9;--red:#B3261E;--redbg:#FBEAE8;--amber:#8A5A00;--amberbg:#FFF4DC;--ok:#21613F;--okbg:#E5F3EA}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg)}
+.app{display:grid;grid-template-columns:200px 1fr;min-height:100vh}
+nav{background:var(--brand);color:#fff;padding:20px 12px;position:sticky;top:0;height:100vh}
+nav h1{font-size:17px;margin:0 8px 4px}
+nav .mode{font-size:12px;margin:0 8px 20px;opacity:.8}
+nav button{display:block;width:100%;text-align:left;background:none;border:0;color:#fff;font:inherit;font-size:15px;padding:10px 12px;border-radius:8px;cursor:pointer;opacity:.8}
+nav button.on,nav button:hover{background:rgba(255,255,255,.14);opacity:1}
+main{padding:28px 36px;max-width:1180px}
+h2{font-size:22px;margin:0 0 4px}
+.lead{color:var(--sub);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}
+.card h3{font-size:16px;margin:0 0 14px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+label{display:block;font-size:13px;color:var(--sub);margin-bottom:4px}
+input,select,textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+textarea{resize:vertical;min-height:70px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--brand2);outline-offset:-1px;border-color:transparent}
+.btn{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--brand2)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.primary:hover{background:var(--brand2)}
+.btn.small{padding:4px 10px;font-size:13px}
+.btn.danger{color:var(--red)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-visible,nav button:focus-visible{outline:2px solid #F2C14E;outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;border:0;background:#fff;padding:7px 16px;cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--brand);color:#fff}
+.muted{color:var(--sub);font-size:13px}
+.notice{background:var(--amberbg);color:var(--amber);padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:13px}
+.versions{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.ver{border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer;background:#fff;text-align:left;font:inherit;color:inherit}
+.ver.on{border:2px solid var(--brand);padding:13px}
+.ver b{display:block;margin-bottom:6px}
+.ver p{margin:0;font-size:13px;color:var(--sub);display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.para{display:grid;grid-template-columns:90px 1fr auto;gap:10px;align-items:start;margin-bottom:10px}
+.para .role{font-size:13px;color:var(--brand);padding-top:8px;font-weight:600}
+.para .tools{display:flex;flex-direction:column;gap:4px}
+.checks{list-style:none;margin:0;padding:0}
+.checks li{padding:8px 12px;border-radius:8px;margin-bottom:6px;font-size:13px}
+.checks .red{background:var(--redbg);color:var(--red)}
+.checks .amber{background:var(--amberbg);color:var(--amber)}
+.checks .ok{background:var(--okbg);color:var(--ok)}
+.checks small{display:block;opacity:.85}
+.shot{display:grid;grid-template-columns:64px 1fr 240px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.shot:last-child{border-bottom:0}
+.thumb{width:64px;height:90px;border-radius:6px;background:var(--soft) center/cover;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:11px;text-align:center}
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.job{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
+.job video{width:100%;aspect-ratio:9/16;background:#000;border-radius:6px}
+.job .ph{width:100%;aspect-ratio:9/16;background:var(--soft);border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--sub);gap:8px;padding:12px;text-align:center}
+.bar{width:80%;height:6px;background:#fff;border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--brand2);transition:width .4s}
+.job b{display:block;margin:8px 0 2px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job .err{color:var(--red);font-size:12px;word-break:break-all}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--sub);font-weight:500}
+.mats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.mat{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.mat .img{aspect-ratio:9/12;background:var(--soft) center/cover;position:relative}
+.mat .img span{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px}
+.mat .body{padding:8px 10px}
+.mat .body input,.mat .body select{font-size:12px;padding:4px 6px;margin-top:4px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;color:var(--sub);background:#fff}
+.drop.on{border-color:var(--brand2);background:var(--soft)}
+.toast{position:fixed;right:24px;bottom:24px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:420px}
+.toast.on{opacity:1}
+.hidden{display:none!important}
+@media (max-width:900px){.app{grid-template-columns:1fr}nav{position:static;height:auto;display:flex;flex-wrap:wrap;gap:4px}nav h1,nav .mode{width:100%}nav button{width:auto}.versions,.grid2{grid-template-columns:1fr}.shot{grid-template-columns:64px 1fr}.shot select{grid-column:1/-1}main{padding:20px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav>
+    <h1>企业成片工作台</h1>
+    <div class="mode" id="modeTag"></div>
+    <button data-page="make" class="on">出片</button>
+    <button data-page="products">产品与事实</button>
+    <button data-page="materials">素材库</button>
+    <button data-page="settings">设置</button>
+  </nav>
+  <main>
+    <!-- 出片 -->
+    <section id="page-make">
+      <h2>出片</h2>
+      <p class="lead">选产品 → AI 写文案 → 检查 → 每句配画面 → 合成带配音和字幕的视频。</p>
+      <div id="mockNotice" class="notice hidden">现在是模拟模式：还没填写百炼 API Key，文案是示例、配音是静音，用来先把流程跑通。到「设置」里填上 Key 就是真实效果。</div>
+
+      <div class="card">
+        <h3>1. 这条视频要做什么</h3>
+        <div class="grid2">
+          <div><label for="mkProduct">产品</label><select id="mkProduct"></select></div>
+          <div><label>目标时长</label><div class="seg" id="mkBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" class="on">30–60 秒</button><button data-v="60-90">60–90 秒</button></div></div>
+          <div><label>视频性质</label><div class="seg" id="mkNature"><button data-v="kepu">科普</button><button data-v="yinliu">引流</button><button data-v="daihuo" class="on">带货</button></div></div>
+          <div><label for="mkVoice">配音音色</label><select id="mkVoice"></select></div>
+        </div>
+        <div style="margin-top:12px"><label for="mkSource">企业原文案或卖点（可不填）</label><textarea id="mkSource" placeholder="把企业现有的文案、卖点贴在这里，AI 会参考其中的信息，违规的说法不会带进来"></textarea></div>
+        <div style="margin-top:12px"><label for="mkRef">参考结构（可不填）</label><input id="mkRef" placeholder="例如：先提问，再讲原因，最后讲产品和用法"></div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" id="btnWrite">AI 写 3 版文案</button><button class="btn" id="btnOwn">我自己写</button><span class="muted" id="writeStatus"></span></div>
+      </div>
+
+      <div class="card hidden" id="cardScript">
+        <h3>2. 选一版，改到满意</h3>
+        <div class="versions" id="versions"></div>
+        <div id="paras" style="margin-top:16px"></div>
+        <div class="row"><button class="btn small" id="btnAddPara">加一段</button></div>
+        <h3 style="margin-top:20px">发布前检查</h3>
+        <ul class="checks" id="checks"></ul>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="btnAssign">下一步：配画面</button><span class="muted">检查只是提醒，不会拦你。</span></div>
+      </div>
+
+      <div class="card hidden" id="cardShots">
+        <h3>3. 每句话配什么画面</h3>
+        <p class="muted" style="margin-top:-8px">已经从素材库自动配好，不合适可以换。素材库是空的话会用纯色底。</p>
+        <div id="shots"></div>
+        <div class="row" style="margin-top:14px"><div style="flex:1;min-width:200px"><label for="mkTitle">视频名称</label><input id="mkTitle"></div></div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" id="btnRender">合成视频</button><span class="muted" id="renderNote"></span></div>
+      </div>
+
+      <h3 style="margin:28px 0 12px">成片</h3>
+      <div class="jobs" id="jobs"></div>
+    </section>
+
+    <!-- 产品 -->
+    <section id="page-products" class="hidden">
+      <h2>产品与事实</h2>
+      <p class="lead">AI 写文案只能用这里的资料；用法用量、休药期会逐字核对。批准文号会显示在视频左下角。</p>
+      <div class="card"><table><thead><tr><th>产品</th><th>批准文号</th><th>用法用量</th><th>休药期</th><th></th></tr></thead><tbody id="prodRows"></tbody></table>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="btnNewProd">新增产品</button></div></div>
+      <div class="card hidden" id="prodForm">
+        <h3 id="prodFormTitle">编辑产品</h3>
+        <div class="grid2" id="prodFields"></div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" id="btnSaveProd">保存</button><button class="btn" id="btnCancelProd">取消</button></div>
+      </div>
+    </section>
+
+    <!-- 素材 -->
+    <section id="page-materials" class="hidden">
+      <h2>素材库</h2>
+      <p class="lead">上传企业的实拍视频、产品图。加上标签（如「鸡舍、饮水、雏鸡」），出片时会按文案里的词自动匹配。网上找的素材也可以放，标记来源就行。</p>
+      <div class="card">
+        <div class="grid2">
+          <div><label for="upTags">这批素材的标签</label><input id="upTags" placeholder="用顿号或空格分开，例如：鸡舍 饮水 雏鸡"></div>
+          <div><label for="upProduct">属于哪个产品（产品图、产品视频选这里）</label><select id="upProduct"></select></div>
+          <div><label for="upSource">来源</label><select id="upSource"><option>企业实拍</option><option>网上找的</option><option>AI 生成</option><option>其他</option></select></div>
+        </div>
+        <div class="drop" id="drop" style="margin-top:14px">把视频或图片拖到这里，或 <button class="btn small" id="btnPick">选择文件</button><input type="file" id="fileInput" multiple accept="video/*,image/*" class="hidden"><div class="muted" id="upStatus" style="margin-top:8px"></div></div>
+      </div>
+      <div class="row" style="margin-bottom:12px"><input id="matFilter" placeholder="按标签或文件名筛选" style="max-width:280px"><span class="muted" id="matCount"></span></div>
+      <div class="mats" id="mats"></div>
+    </section>
+
+    <!-- 设置 -->
+    <section id="page-settings" class="hidden">
+      <h2>设置</h2>
+      <p class="lead">Key 只保存在这台电脑的 data 文件夹里，不会上传到别处。</p>
+      <div class="card">
+        <h3>阿里云百炼</h3>
+        <div class="grid2">
+          <div><label for="setKey">API Key（北京地域）</label><input id="setKey" placeholder="sk-…" autocomplete="off"></div>
+          <div><label for="setVoice">默认音色</label><select id="setVoice"></select></div>
+          <div><label for="setText">文案模型</label><input id="setText"></div>
+          <div><label for="setTts">配音模型</label><input id="setTts"></div>
+        </div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" id="btnSaveCfg">保存</button><button class="btn" id="btnTestText">测试文案接口</button><button class="btn" id="btnTestTts">试听配音</button><button class="btn danger" id="btnClearKey">清除 Key</button></div>
+        <div class="muted" id="testOut" style="margin-top:10px"></div>
+        <audio id="ttsAudio" controls class="hidden" style="margin-top:8px"></audio>
+      </div>
+      <div class="card">
+        <h3>视频合成</h3>
+        <div class="grid2">
+          <div><label for="setFont">字幕字体</label><input id="setFont"></div>
+          <div><label for="setFontsDir">字体文件夹（一般不用填）</label><input id="setFontsDir"></div>
+          <div><label for="setFfmpeg">FFmpeg 路径</label><input id="setFfmpeg"></div>
+          <div><label for="setFfprobe">FFprobe 路径</label><input id="setFfprobe"></div>
+        </div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" id="btnSaveCfg2">保存</button><button class="btn" id="btnTestFf">测试合成和中文字幕</button></div>
+        <div class="muted" id="ffOut" style="margin-top:10px"></div>
+        <img id="ffImg" class="hidden" style="margin-top:10px;width:180px;border-radius:8px;border:1px solid var(--line)" alt="字幕测试画面">
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const VOICES = [['Cherry', '芊悦（阳光女声）'], ['Ethan', '晨煦（阳光男声）'], ['Serena', '苏瑶（温柔女声）'], ['Chelsie', '千雪（二次元女声）'], ['Dylan', '北京话男声'], ['Sunny', '四川话女声'], ['Rocky', '粤语男声']];
+let S = { config: {}, products: [], materials: [], jobs: [] };
+let draft = { versions: [], pick: -1, paragraphs: [], segments: [] };
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || '请求失败');
+  return j;
+}
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms); }
+function segVal(id) { return document.querySelector(`#${id} button.on`).dataset.v; }
+document.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => { if (e.target.tagName !== 'BUTTON') return; g.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); }));
+
+// ---------- 导航 ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'page-' + b.dataset.page));
+});
+
+async function refresh() { S = await api('GET', '/api/state'); renderAll(); }
+function renderAll() {
+  const mock = !S.config.hasKey;
+  $('#modeTag').textContent = mock ? '模拟模式（未填 Key）' : '已连接百炼';
+  $('#mockNotice').classList.toggle('hidden', !mock);
+  const prodOpts = S.products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  const keep = $('#mkProduct').value;
+  $('#mkProduct').innerHTML = prodOpts + '<option value="">不讲具体产品</option>';
+  if ($('#mkProduct').dataset.init && (keep === '' || S.products.some(p => p.id === keep))) $('#mkProduct').value = keep;
+  $('#mkProduct').dataset.init = 1;
+  const upKeep = $('#upProduct').value;
+  $('#upProduct').innerHTML = '<option value="">通用素材（不属于某个产品）</option>' + prodOpts; $('#upProduct').value = upKeep;
+  const vo = VOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+  if (!$('#mkVoice').options.length) { $('#mkVoice').innerHTML = vo; $('#mkVoice').value = S.config.voice; }
+  $('#setVoice').innerHTML = vo; $('#setVoice').value = S.config.voice;
+  renderJobs(); renderProducts(); renderMaterials(); renderSettings();
+}
+
+// ---------- 出片 ----------
+const product = () => S.products.find(p => p.id === $('#mkProduct').value) || null;
+$('#btnWrite').onclick = async () => {
+  const b = $('#btnWrite'); b.disabled = true; $('#writeStatus').textContent = 'AI 正在写，大约 10–30 秒…';
+  try {
+    const r = await api('POST', '/api/scripts', { productId: $('#mkProduct').value, nature: segVal('mkNature'), band: segVal('mkBand'), source: $('#mkSource').value, reference: $('#mkRef').value });
+    draft.versions = r.versions; draft.pick = -1; showVersions(); pickVersion(0);
+    $('#writeStatus').textContent = r.mock ? '模拟模式，这是示例文案' : '';
+  } catch (e) { $('#writeStatus').textContent = ''; toast(e.message, 5000); }
+  b.disabled = false;
+};
+$('#btnOwn').onclick = () => { draft.versions = []; draft.paragraphs = [{ role: '开头', text: '' }, { role: '正文', text: '' }, { role: '结尾', text: '' }]; showVersions(); showParas(); $('#cardScript').classList.remove('hidden'); };
+function showVersions() {
+  $('#cardScript').classList.remove('hidden'); $('#cardShots').classList.add('hidden');
+  $('#versions').innerHTML = draft.versions.map((v, i) => `<button class="ver ${i === draft.pick ? 'on' : ''}" data-i="${i}"><b>版本 ${i + 1}</b><span class="muted">${esc(v.title)}</span><p>${esc(v.paragraphs.map(p => p.text).join(''))}</p></button>`).join('');
+  $('#versions').querySelectorAll('.ver').forEach(el => el.onclick = () => pickVersion(+el.dataset.i));
+}
+function pickVersion(i) { draft.pick = i; draft.paragraphs = draft.versions[i].paragraphs.map(p => ({ ...p })); showVersions(); showParas(); }
+function showParas() {
+  $('#paras').innerHTML = draft.paragraphs.map((p, i) => `<div class="para"><input class="role" value="${esc(p.role)}" data-i="${i}" data-k="role" aria-label="段落作用" style="border:0;padding:8px 0;color:var(--brand);font-weight:600"><textarea data-i="${i}" data-k="text" aria-label="第 ${i + 1} 段">${esc(p.text)}</textarea><div class="tools"><button class="btn small" data-rw="oral" data-i="${i}">更口语</button><button class="btn small" data-rw="short" data-i="${i}">缩短</button><button class="btn small" data-rw="alt" data-i="${i}">换说法</button><button class="btn small" data-rw="fix" data-i="${i}">合规改写</button><button class="btn small danger" data-del="${i}">删除</button></div></div>`).join('');
+  $('#paras').querySelectorAll('[data-k]').forEach(el => el.oninput = () => { draft.paragraphs[+el.dataset.i][el.dataset.k] = el.value; scheduleCheck(); });
+  $('#paras').querySelectorAll('[data-rw]').forEach(el => el.onclick = async () => {
+    el.disabled = true; const i = +el.dataset.i;
+    try { const r = await api('POST', '/api/rewrite', { text: draft.paragraphs[i].text, mode: el.dataset.rw, productId: $('#mkProduct').value }); if (r.mock) toast('模拟模式下不会改写，填写 Key 后可用'); draft.paragraphs[i].text = r.text; showParas(); }
+    catch (e) { toast(e.message, 5000); el.disabled = false; }
+  });
+  $('#paras').querySelectorAll('[data-del]').forEach(el => el.onclick = () => { draft.paragraphs.splice(+el.dataset.del, 1); showParas(); });
+  scheduleCheck();
+}
+$('#btnAddPara').onclick = () => { draft.paragraphs.push({ role: '正文', text: '' }); showParas(); };
+let ckT; function scheduleCheck() { clearTimeout(ckT); ckT = setTimeout(runCheck, 300); }
+async function runCheck() {
+  const text = draft.paragraphs.map(p => p.text).join('');
+  const r = await api('POST', '/api/check', { text, productId: $('#mkProduct').value, nature: segVal('mkNature') });
+  draft.checks = r.items;
+  const secs = Math.round(text.replace(/\s/g, '').length / 4.5);
+  $('#checks').innerHTML = `<li class="ok">全文 ${text.replace(/\s/g, '').length} 字，配音约 ${secs} 秒</li>` + r.items.map(c => `<li class="${c.level}">${esc(c.title)}<small>${esc(c.detail || '')}${c.law ? '　依据：' + esc(c.law) : ''}</small></li>`).join('');
+}
+$('#btnAssign').onclick = async () => {
+  const paragraphs = draft.paragraphs.filter(p => p.text.trim());
+  if (!paragraphs.length) return toast('先写点文案');
+  const r = await api('POST', '/api/assign', { paragraphs, productId: $('#mkProduct').value });
+  draft.segments = r.segments;
+  if (!$('#mkTitle').value) $('#mkTitle').value = (product()?.short || '') + (paragraphs[0].text.slice(0, 12));
+  showShots(); $('#cardShots').classList.remove('hidden'); $('#cardShots').scrollIntoView({ behavior: 'smooth' });
+};
+function matThumb(m) { return m ? `style="background-image:url('/media/${encodeURIComponent(m.thumb)}')"` : ''; }
+function showShots() {
+  const usable = S.materials.filter(m => m.status !== 'disabled');
+  const opts = '<option value="">纯色底</option>' + usable.map(m => `<option value="${m.id}">${esc(m.name)}${m.tags?.length ? '（' + esc(m.tags.join('、')) + '）' : ''}</option>`).join('');
+  $('#shots').innerHTML = draft.segments.map((s, i) => { const m = S.materials.find(x => x.id === s.materialId); return `<div class="shot"><div class="thumb" ${matThumb(m)}>${m ? '' : '纯色底'}</div><div><div class="muted">${esc(s.role)}</div>${esc(s.text)}</div><select data-i="${i}" aria-label="第 ${i + 1} 句的画面">${opts}</select></div>`; }).join('');
+  $('#shots').querySelectorAll('select').forEach(el => { el.value = draft.segments[+el.dataset.i].materialId || ''; el.onchange = () => { draft.segments[+el.dataset.i].materialId = el.value || null; showShots(); }; });
+  const reds = (draft.checks || []).filter(c => c.level === 'red').length;
+  $('#renderNote').textContent = reds ? `检查有 ${reds} 处红色提醒，合成时会记录你已确认风险。` : '';
+}
+$('#btnRender').onclick = async () => {
+  const reds = (draft.checks || []).filter(c => c.level === 'red');
+  if (reds.length && !confirm(`还有 ${reds.length} 处红色提醒：\n\n${reds.map(c => '· ' + c.title).join('\n')}\n\n确认仍然要合成吗？会记录这次确认。`)) return;
+  try {
+    await api('POST', '/api/render', { title: $('#mkTitle').value, productId: $('#mkProduct').value, nature: segVal('mkNature'), voice: $('#mkVoice').value, segments: draft.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
+    toast('已开始合成'); await refresh(); $('#jobs').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { toast(e.message, 5000); }
+};
+function renderJobs() {
+  const list = S.jobs;
+  $('#jobs').innerHTML = list.length ? list.map(j => {
+    const media = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls preload="metadata" playsinline></video>`
+      : `<div class="ph">${j.status === 'failed' ? '<span>合成失败</span>' : `<span>${esc(j.step || '排队中')}</span><div class="bar"><i style="width:${j.progress || 0}%"></i></div>`}</div>`;
+    const actions = j.status === 'done' ? `<a class="btn small" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>` : '';
+    return `<div class="job">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}<div class="row" style="margin-top:8px">${actions}<button class="btn small danger" data-deljob="${j.id}">删除</button></div></div>`;
+  }).join('') : '<p class="muted">还没有成片。写好文案、配好画面后点「合成视频」。</p>';
+  $('#jobs').querySelectorAll('[data-deljob]').forEach(b => b.onclick = async () => { if (!confirm('删除这条成片？')) return; await api('DELETE', '/api/jobs?id=' + b.dataset.deljob); refresh(); });
+  if (list.some(j => j.status === 'queued' || j.status === 'running')) { clearTimeout(renderJobs._t); renderJobs._t = setTimeout(pollJobs, 1500); }
+}
+async function pollJobs() { const s = await api('GET', '/api/state'); S.jobs = s.jobs; renderJobs(); }
+
+// ---------- 产品 ----------
+const PF = [['name', '产品全称', 1], ['short', '文案里的简称'], ['type', '类型'], ['animals', '适用动物'], ['approval', '批准文号'], ['ingredient', '主要成分'], ['indication', '功能主治（按说明书）', 1], ['usage', '用法用量（按说明书原文）', 1], ['withdrawal', '休药期'], ['spec', '规格'], ['sellingPoints', '可以讲的卖点', 1], ['banned', '企业额外禁用的词（顿号分开）', 1]];
+let editing = null;
+function renderProducts() {
+  $('#prodRows').innerHTML = S.products.map(p => `<tr><td><b>${esc(p.name)}</b><div class="muted">${esc(p.animals)} · ${esc(p.spec)}</div></td><td>${esc(p.approval)}</td><td>${esc(p.usage)}</td><td>${esc(p.withdrawal)}</td><td style="white-space:nowrap"><button class="btn small" data-edit="${p.id}">编辑</button> <button class="btn small danger" data-delp="${p.id}">删除</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">还没有产品，点「新增产品」。</td></tr>';
+  $('#prodRows').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openProd(S.products.find(p => p.id === b.dataset.edit)));
+  $('#prodRows').querySelectorAll('[data-delp]').forEach(b => b.onclick = async () => { if (!confirm('删除这个产品？')) return; await api('DELETE', '/api/products?id=' + b.dataset.delp); refresh(); });
+}
+function openProd(p) {
+  editing = p || {};
+  $('#prodFormTitle').textContent = p ? '编辑产品' : '新增产品';
+  $('#prodFields').innerHTML = PF.map(([k, n, wide]) => `<div style="${wide ? 'grid-column:1/-1' : ''}"><label for="pf_${k}">${n}</label>${wide ? `<textarea id="pf_${k}" style="min-height:44px">${esc(editing[k])}</textarea>` : `<input id="pf_${k}" value="${esc(editing[k])}">`}</div>`).join('');
+  $('#prodForm').classList.remove('hidden'); $('#prodForm').scrollIntoView({ behavior: 'smooth' });
+}
+$('#btnNewProd').onclick = () => openProd(null);
+$('#btnCancelProd').onclick = () => $('#prodForm').classList.add('hidden');
+$('#btnSaveProd').onclick = async () => {
+  const body = { id: editing.id }; PF.forEach(([k]) => body[k] = $('#pf_' + k).value);
+  if (!body.name.trim()) return toast('请填写产品名称');
+  if (!body.short.trim()) body.short = body.name;
+  await api('POST', '/api/products', body); $('#prodForm').classList.add('hidden'); toast('已保存'); refresh();
+};
+
+// ---------- 素材 ----------
+function renderMaterials() {
+  const f = $('#matFilter').value.trim();
+  const list = S.materials.filter(m => !f || m.name.includes(f) || (m.tags || []).some(t => t.includes(f)));
+  $('#matCount').textContent = `共 ${S.materials.length} 个`;
+  const prodOpts = '<option value="">通用</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join('');
+  $('#mats').innerHTML = list.map(m => `<div class="mat"><div class="img" ${matThumb(m)}><span>${m.type === 'video' ? '视频 ' + m.duration + ' 秒' : '图片'}${m.source ? ' · ' + esc(m.source) : ''}</span></div><div class="body"><div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(m.name)}">${esc(m.name)}</div><input data-tags="${m.id}" value="${esc((m.tags || []).join(' '))}" placeholder="标签" aria-label="标签"><select data-prod="${m.id}" aria-label="所属产品">${prodOpts}</select><select data-status="${m.id}" aria-label="状态"><option value="ok">可用</option><option value="disabled">停用</option></select><button class="btn small danger" data-delm="${m.id}" style="margin-top:6px">删除</button></div></div>`).join('') || '<p class="muted">还没有素材。先上传几段企业实拍视频或产品图。</p>';
+  $('#mats').querySelectorAll('[data-tags]').forEach(el => el.onchange = () => api('POST', '/api/materials/update', { id: el.dataset.tags, tags: el.value.split(/[、,，\s]+/) }).then(refresh));
+  $('#mats').querySelectorAll('[data-prod]').forEach(el => { el.value = S.materials.find(m => m.id === el.dataset.prod).productId || ''; el.onchange = () => api('POST', '/api/materials/update', { id: el.dataset.prod, productId: el.value }).then(refresh); });
+  $('#mats').querySelectorAll('[data-status]').forEach(el => { el.value = S.materials.find(m => m.id === el.dataset.status).status || 'ok'; el.onchange = () => api('POST', '/api/materials/update', { id: el.dataset.status, status: el.value }).then(refresh); });
+  $('#mats').querySelectorAll('[data-delm]').forEach(b => b.onclick = async () => { if (!confirm('删除这个素材？')) return; await api('DELETE', '/api/materials?id=' + b.dataset.delm); refresh(); });
+}
+$('#matFilter').oninput = renderMaterials;
+async function upload(files) {
+  const list = [...files]; let ok = 0;
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i]; $('#upStatus').textContent = `正在上传 ${i + 1}/${list.length}：${f.name}`;
+    const q = new URLSearchParams({ name: f.name, tags: $('#upTags').value, productId: $('#upProduct').value, source: $('#upSource').value });
+    try { const r = await fetch('/api/materials?' + q, { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); ok++; }
+    catch (e) { toast(`${f.name}：${e.message}`, 5000); }
+  }
+  $('#upStatus').textContent = `上传完成 ${ok}/${list.length}`; refresh();
+}
+$('#btnPick').onclick = () => $('#fileInput').click();
+$('#fileInput').onchange = e => { upload(e.target.files); e.target.value = ''; };
+const drop = $('#drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
+drop.ondragleave = () => drop.classList.remove('on');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); upload(e.dataTransfer.files); };
+
+// ---------- 设置 ----------
+function renderSettings() {
+  const c = S.config;
+  $('#setKey').placeholder = c.hasKey ? c.apiKey : 'sk-…'; $('#setKey').value = '';
+  $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setFont').value = c.font; $('#setFontsDir').value = c.fontsDir || ''; $('#setFfmpeg').value = c.ffmpeg; $('#setFfprobe').value = c.ffprobe;
+}
+async function saveCfg() {
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value });
+  toast('已保存'); await refresh();
+}
+$('#btnSaveCfg').onclick = saveCfg; $('#btnSaveCfg2').onclick = saveCfg;
+$('#btnClearKey').onclick = async () => { if (!confirm('清除 API Key？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
+$('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案接口正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
+$('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hidden'); a.play(); $('#testOut').textContent = '配音接口正常'; } catch (e) { $('#testOut').textContent = e.message; } };
+$('#btnTestFf').onclick = async () => { $('#ffOut').textContent = '测试中…'; try { await saveCfg(); const r = await api('POST', '/api/test/ffmpeg'); $('#ffOut').textContent = `${r.version}　字幕功能：${r.subtitles ? '有' : '没有（需要带 libass 的 FFmpeg）'}　看下面的图，中文能正常显示就没问题：`; $('#ffImg').src = r.image; $('#ffImg').classList.remove('hidden'); } catch (e) { $('#ffOut').textContent = e.message; } };
+
+refresh().catch(e => toast('连接不上后台：' + e.message, 8000));
+</script>
+</body>
+</html>
