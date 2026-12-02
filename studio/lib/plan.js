@@ -1,4 +1,5 @@
 // 去重与配画面：文案相似度、镜头重合度、按账号冷却挑素材
+import { DEFAULT_MAP, roleKey, animalsOf, SUB_HINTS } from './taxonomy.js';
 export const COOL_DAYS = 7;          // 同一账号 7 天内用过的镜头尽量不再用
 export const SHOT_BUCKET = 3;        // 同一段视频素材，每 3 秒算一个不同的镜头
 export const CPS = 4.5;              // 口播语速：每秒约 4.5 个字
@@ -42,7 +43,7 @@ export function splitSentences(paragraphs) {
 export const shotKey = seg => seg.materialId ? `${seg.materialId}@${Math.floor((seg.start || 0) / SHOT_BUCKET)}` : null;
 export const shotSetOf = (segs, materials) => [...new Set(segs.filter(s => {
   const m = materials.find(x => x.id === s.materialId);
-  return m && !m.productId; // 产品图、产品视频本来就该反复出现，不算重合
+  return m && m.cat !== 'product' && !m.productId; // 产品素材本来就该反复出现，不算重合
 }).map(shotKey))];
 
 // 各镜头的使用记录：{ key: { total, byAccount: { accountId: 最近几天前用过 } } }
@@ -61,41 +62,62 @@ export function usageFrom(jobs) {
   return u;
 }
 
-const isProductRole = r => /方案|卖点|用法|产品|下单|小黄车|成交|购买/.test(r || '');
-
-// 给每句话挑素材和起始秒数。usage 会被就地更新，方便同一批后面的视频避开前面用过的镜头
-export function assign(segments, { product, materials, account, usage = {}, seed = 0 }) {
-  const usable = materials.filter(m => m.status === 'ok');
-  const prodMats = product ? usable.filter(m => m.productId === product.id) : [];
-  const general = usable.filter(m => !m.productId);
-  let pi = seed, prev = null;
-  const out = [];
+// 给每句话挑素材和起始秒数：先按「段落 → 素材分类」对应找，再看小类、标签、动物、使用次数和账号冷却。
+// usage 会被就地更新，方便同一批后面的视频避开前面用过的镜头
+export function assign(segments, { product, materials, account, usage = {}, seed = 0, map = DEFAULT_MAP }) {
+  const animals = animalsOf(product);
+  const usable = materials.filter(m => m.status === 'ok').filter(m => {
+    if (m.cat === 'product' || m.productId) return product && m.productId === product.id;
+    if (m.animal && animals.length && !animals.includes(m.animal)) return false;
+    return true;
+  });
+  let prev = null;
+  const out = [], inVideo = {};
   for (const [i, seg] of segments.entries()) {
+    const rk = roleKey(seg.role);
+    const [first, second] = map[rk] || DEFAULT_MAP[rk] || ['farm', 'animal'];
+    const hint = SUB_HINTS.filter(([re]) => re.test(seg.text)).map(([, sub]) => sub);
     const est = Math.max(1.5, seg.text.length / CPS);
-    let pick = null, start = 0;
-    if (prodMats.length && (isProductRole(seg.role) || (product.short && seg.text.includes(product.short)))) {
-      pick = prodMats[pi++ % prodMats.length];
-      if (pick.id === prev && prodMats.length > 1) pick = prodMats[pi++ % prodMats.length];
-      start = pickStart(pick, est, usage, account, (seed + i) * 2);
-    } else if (general.length) {
-      let best = null;
-      for (const m of general) {
-        const st = pickStart(m, est, usage, account, seed + i);
-        const e = usage[`${m.id}@${Math.floor(st / SHOT_BUCKET)}`] || { total: 0, byAccount: {} };
-        const tagHits = (m.tags || []).filter(t => t && seg.text.includes(t)).length;
-        const cooling = account && e.byAccount[account] !== undefined;
-        const score = tagHits * 10 - e.total * 2 - (cooling ? 25 : 0) - (m.id === prev ? 100 : 0) + (m.type === 'video' ? 1 : 0) + ((seed * 7 + i * 3 + m.id.length) % 5) * 0.1;
-        if (!best || score > best.score) best = { m, st, score };
-      }
-      pick = best.m; start = best.st;
+    let best = null;
+    for (const m of usable) {
+      const catScore = m.cat === first ? 30 : m.cat === second ? 15 : -20;
+      const st = pickStart(m, est, usage, account, seed + i);
+      const e = usage[`${m.id}@${Math.floor(st / SHOT_BUCKET)}`] || { total: 0, byAccount: {} };
+      const cooling = account && e.byAccount[account] !== undefined;
+      const tagHits = (m.tags || []).filter(t => t && seg.text.includes(t)).length;
+      const score = catScore + (hint.includes(m.sub) ? 12 : 0) + tagHits * 8 - (m.cat === 'product' ? 0 : e.total * 2) - (cooling ? 25 : 0)
+        - (m.id === prev ? 100 : 0) - (m.cat === 'product' ? 0 : (inVideo[m.id] || 0) * 18) + (m.orient === 'h' ? -2 : 0) + ((seed * 7 + i * 3 + m.id.charCodeAt(m.id.length - 1)) % 5) * 0.1;
+      if (!best || score > best.score) best = { m, st, score };
     }
-    const s = { ...seg, materialId: pick ? pick.id : null, start: Math.round(start * 10) / 10 };
+    const pick = best ? best.m : null; // 宁可用不太对口的画面，也不用纯色底
+    const start = pick ? best.st : 0;
+    const s = { ...seg, roleKey: rk, materialId: pick ? pick.id : null, start: Math.round(start * 10) / 10 };
     const k = shotKey(s);
-    if (k && pick && !pick.productId) { const e = usage[k] = usage[k] || { total: 0, byAccount: {} }; e.total++; if (account) e.byAccount[account] = 0; }
+    if (k && pick && pick.cat !== 'product') { const e = usage[k] = usage[k] || { total: 0, byAccount: {} }; e.total++; if (account) e.byAccount[account] = 0; }
     prev = pick ? pick.id : null;
+    if (pick) inVideo[pick.id] = (inVideo[pick.id] || 0) + 1;
     out.push(s);
   }
   return out;
+}
+
+// 选片面板：某一句话的候选素材，按合适程度排好
+export function candidates(seg, { product, materials, account, usage = {}, map = DEFAULT_MAP, cat }) {
+  const animals = animalsOf(product);
+  const rk = roleKey(seg.role);
+  const [first, second] = map[rk] || DEFAULT_MAP[rk];
+  const hint = SUB_HINTS.filter(([re]) => re.test(seg.text)).map(([, sub]) => sub);
+  const want = cat || first;
+  return materials.filter(m => m.status === 'ok' && m.cat === want)
+    .filter(m => (m.cat === 'product' || m.productId) ? (product && m.productId === product.id) : true)
+    .map(m => {
+      const keys = Object.keys(usage).filter(k => k.startsWith(m.id + '@'));
+      const total = keys.reduce((a, k) => a + usage[k].total, 0);
+      const coolDays = account ? Math.min(...keys.map(k => usage[k].byAccount[account] ?? 99)) : 99;
+      const animalOk = !m.animal || !animals.length || animals.includes(m.animal);
+      const score = (hint.includes(m.sub) ? 12 : 0) + (m.tags || []).filter(t => seg.text.includes(t)).length * 8 - total * 2 - (coolDays < COOL_DAYS ? 25 : 0) + (animalOk ? 0 : -40);
+      return { id: m.id, score, used: total, coolDays: coolDays < COOL_DAYS ? Math.round(coolDays) : null, animalOk };
+    }).sort((a, b) => b.score - a.score);
 }
 
 // 长视频素材里挑一段用得最少的位置
