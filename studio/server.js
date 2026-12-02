@@ -12,7 +12,7 @@ import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
 import * as plan from './lib/plan.js';
 
-export const VERSION = '2.2.1';
+export const VERSION = '2.2.2';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 

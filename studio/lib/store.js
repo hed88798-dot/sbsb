@@ -1,8 +1,10 @@
 // 本地数据存储：所有数据都是 data/ 目录下的 JSON 文件，方便备份和查看。
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+// 用 fileURLToPath：文件夹路径里有空格或中文时，new URL().pathname 会变成 %E4%B8%AD 这种编码，导致找不到文件
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DATA = path.join(ROOT, 'data');
 export const MEDIA = path.join(DATA, 'media');
 export const OUTPUTS = path.join(DATA, 'outputs');
