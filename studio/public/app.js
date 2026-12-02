@@ -1,4 +1,5 @@
 /* 企业成片工作台 · 前端 */
+const APP_VERSION = '2.2.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -44,7 +45,18 @@ function go(p) {
 $$('.nav button').forEach(b => b.onclick = () => go(b.dataset.page));
 $('#keyChip').onclick = () => go('settings');
 
-async function refresh() { S = await api('GET', '/api/state'); renderAll(); }
+async function refresh() {
+  const st = await api('GET', '/api/state');
+  // 前端和后台版本对不上（通常是旧版本的工作台窗口还开着），直接说清楚怎么办，别让页面带着错数据运行
+  if (st.version !== APP_VERSION) { showVersionError(st.version); throw new Error('版本不一致'); }
+  S = st; renderAll();
+}
+function showVersionError(v) {
+  document.querySelector('main').innerHTML = `<div class="page active"><div class="panel" style="max-width:680px;border-color:var(--seal)"><h3 style="color:var(--seal)">工作台的前后台版本对不上</h3>
+    <p>页面是 v${APP_VERSION}，但在运行的后台是 ${v ? 'v' + esc(v) : '旧版本（v2.1 或更早）'}。通常是旧版本的黑色终端窗口还开着。数据没有丢。</p>
+    <p><b>这样处理：</b></p><ol><li>把所有「企业成片工作台」的黑色终端窗口都关掉（或者在终端里按 Control + C）。</li><li>重新双击新的 <code>studio</code> 文件夹里的 <code>start.command</code>。</li><li>刷新这个页面。</li></ol>
+    <p class="small muted">新的 start.command 会自动停掉还在运行的旧版本，以后不会再出现这个问题。</p></div></div>`;
+}
 function renderAll() {
   const c = S.config;
   $('#keyChip').className = 'chip link ' + (c.hasKey ? 'ok' : 'warn');
@@ -282,6 +294,7 @@ async function fixParagraphs(paras, productId) {
 async function openPicker({ seg, productId, account, onPick }) {
   let tab = null, sub = '', list = [];
   const load = async cat => { const r = await api('POST', '/api/candidates', { segment: seg, productId, account, cat }); tab = tab || r.first; list = r.list; return r; };
+  USAGE = usageOf();
   const first = await load(); tab = first.first;
   const draw = () => {
     const shown = list.filter(c => !sub || mat(c.id)?.sub === sub);
@@ -473,8 +486,9 @@ function usageOf() {
   for (const j of S.jobs) if (j.status !== 'failed') for (const s of j.segments || []) if (s.materialId) { const e = u[s.materialId] = u[s.materialId] || { n: 0, days: 99 }; e.n++; e.days = Math.min(e.days, (now - j.createdAt) / 86400000); }
   return u;
 }
+let USAGE = {};
 function assetCard(m, { pick, info } = {}) {
-  const u = usageOf()[m.id] || { n: 0, days: 99 };
+  const u = USAGE[m.id] || { n: 0, days: 99 };
   const vid = m.type === 'video' ? `/media/${encodeURIComponent(m.file)}#t=${(m.clipStart || 0).toFixed(1)},${((m.clipStart || 0) + (m.duration || 0)).toFixed(1)}` : '';
   const cool = info ? info.coolDays !== null && info.coolDays !== undefined : u.days < 7;
   const ago = d => d < 1 ? '今天' : `${Math.round(d)} 天前`;
@@ -487,7 +501,8 @@ function assetCard(m, { pick, info } = {}) {
       ${pick ? `<button class="btn tiny primary" style="margin-top:6px" data-use="${m.id}">用这段</button>` : ''}</div></div>`;
 }
 function renderAssets() {
-  const ok = S.materials.filter(m => m.status === 'ok'), pend = S.materials.filter(m => m.status === 'pending'), u = usageOf();
+  USAGE = usageOf();
+  const ok = S.materials.filter(m => m.status === 'ok'), pend = S.materials.filter(m => m.status === 'pending'), u = USAGE;
   const gap = S.gaps[0];
   $('#aKpis').innerHTML = `<div class="kpi"><small>可用素材</small><b>${ok.length} 段</b><span class="small muted">长视频切开后按段算</span></div>
     <div class="kpi"><small>待确认</small><b style="color:${pend.length ? 'var(--amber)' : 'inherit'}">${pend.length} 段</b><span class="small muted">确认后才会被用来出片</span></div>
@@ -597,4 +612,4 @@ $('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试�
 $('#btnTestFf').onclick = async () => { $('#ffOut').textContent = '测试中…'; try { await saveCfg(); const r = await api('POST', '/api/test/ffmpeg'); $('#ffOut').textContent = `${r.version}　字幕功能：${r.subtitles ? '有' : '没有'}　看下面的图，中文能正常显示就没问题：`; $('#ffImg').src = r.image; $('#ffImg').classList.remove('hide'); } catch (e) { $('#ffOut').textContent = e.message; } };
 
 go('batch');
-refresh().catch(e => toast('连接不上后台：' + e.message, 8000));
+refresh().catch(e => { if (e.message !== '版本不一致') toast('连接不上后台：' + e.message, 8000); });

@@ -23,6 +23,13 @@ if [ ! -x /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg ] && ! (command -v ffmpeg >/d
     read -p "  按回车键关闭…"; exit 1
   fi
 fi
+# 如果之前的工作台还在运行（比如旧版本的窗口没关），先把它停掉，保证运行的是这个文件夹里的版本
+OLD=$(lsof -ti tcp:8686 2>/dev/null)
+if [ -n "$OLD" ]; then
+  echo "  发现之前的工作台还在运行，先把它停掉…"
+  kill $OLD 2>/dev/null; sleep 1
+  OLD=$(lsof -ti tcp:8686 2>/dev/null); [ -n "$OLD" ] && kill -9 $OLD 2>/dev/null; sleep 0.5
+fi
 ( sleep 1.5; open "http://localhost:8686" ) &
 node server.js
 read -p "  工作台已停止，按回车键关闭…"

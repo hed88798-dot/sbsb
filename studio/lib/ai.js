@@ -182,7 +182,7 @@ export async function looksAt(cfg, jpgFiles, { cats, hint }) {
 3. 3–6 个标签，写画面里看得到的东西（如 水线、雏鸡、料槽、技术员、瓶身）
 4. 风险：画面里有没有病死或明显病态的畜禽（精神萎靡、羽毛松乱、腹泻、伤口等）、血腥、别家品牌 logo、可辨认的人脸。兽药广告不宜出现病态畜禽。
 只输出 JSON：{"cat":"大类","sub":"小类","animal":"鸡","tags":["..."],"risk":true/false,"note":"有风险时用一句话说明，没有就空"}` });
-  const r = await post(cfg, '/compatible-mode/v1/chat/completions', { model: cfg.visionModel || 'qwen-vl-plus', messages: [{ role: 'user', content }], response_format: { type: 'json_object' } });
+  const r = await post(cfg, '/compatible-mode/v1/chat/completions', { model: cfg.visionModel || 'qwen-vl-plus', messages: [{ role: 'user', content }] });
   try { return parseJson(r.choices?.[0]?.message?.content || ''); } catch { return null; }
 }
 
