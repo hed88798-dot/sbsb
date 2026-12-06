@@ -1,5 +1,6 @@
 // 去重与配画面：文案相似度、镜头重合度、按账号冷却挑素材
-import { DEFAULT_MAP, roleKey, animalsOf, SUB_HINTS } from './taxonomy.js';
+import { DEFAULT_MAP, roleKey, animalsOf, SUB_HINTS, CATS } from './taxonomy.js';
+const CAT_NAMES = Object.fromEntries(CATS.map(c => [c.id, c.name]));
 export const COOL_DAYS = 7;          // 同一账号 7 天内用过的镜头尽量不再用
 export const SHOT_BUCKET = 3;        // 同一段视频素材，每 3 秒算一个不同的镜头
 export const CPS = 4.5;              // 口播语速：每秒约 4.5 个字
@@ -87,11 +88,13 @@ export function assign(segments, { product, materials, account, usage = {}, seed
       const tagHits = (m.tags || []).filter(t => t && seg.text.includes(t)).length;
       const score = catScore + (hint.includes(m.sub) ? 12 : 0) + tagHits * 8 - (m.cat === 'product' ? 0 : e.total * 2) - (cooling ? 25 : 0)
         - (m.id === prev ? 100 : 0) - (m.cat === 'product' ? 0 : (inVideo[m.id] || 0) * 18) + (m.orient === 'h' ? -2 : 0) + ((seed * 7 + i * 3 + m.id.charCodeAt(m.id.length - 1)) % 5) * 0.1;
-      if (!best || score > best.score) best = { m, st, score };
+      if (!best || score > best.score) best = { m, st, score, catScore, cooling, again: (inVideo[m.id] || 0) > 0 && m.cat !== 'product' };
     }
     const pick = best ? best.m : null; // 宁可用不太对口的画面，也不用纯色底
     const start = pick ? best.st : 0;
-    const s = { ...seg, roleKey: rk, materialId: pick ? pick.id : null, start: Math.round(start * 10) / 10 };
+    // 画面不对口：没找到素材、不是这类段落该用的分类、这个账号最近用过、或者这条视频里已经用过
+    const weak = !pick ? '素材库里没有能用的画面' : best.catScore < 15 ? `素材库里没有「${CAT_NAMES[first] || first}」类的合适画面` : best.again ? '这条视频里已经用过这段素材' : best.cooling ? '这个账号最近用过这段素材' : '';
+    const s = { ...seg, roleKey: rk, materialId: pick ? pick.id : null, start: Math.round(start * 10) / 10, weak, want: { cat: first, sub: hint[0] || '' } };
     const k = shotKey(s);
     if (k && pick && pick.cat !== 'product') { const e = usage[k] = usage[k] || { total: 0, byAccount: {} }; e.total++; if (account) e.byAccount[account] = 0; }
     prev = pick ? pick.id : null;

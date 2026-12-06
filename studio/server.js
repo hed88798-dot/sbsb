@@ -11,8 +11,9 @@ import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, catName, roleKey } from './lib/tax
 import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
 import * as plan from './lib/plan.js';
+import * as scene from './lib/scene.js';
 
-export const VERSION = '2.2.2';
+export const VERSION = '2.3.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -29,6 +30,9 @@ function preferFull(c) {
 preferFull(config);
 config.map = { ...DEFAULT_MAP, ...(config.map || {}) };
 config.review = config.review || { mode: 'sample', n: 2 };
+// AI 场景的单价只用来估算花费，以百炼账单为准，可在设置里改
+config.prices = { frame: 0.2, scenePerSec: 0.15, ...(config.prices || {}) };
+let scenes = load('scenes', []);
 let products = load('products', DEFAULT_PRODUCTS);
 let materials = load('materials', []);
 // 老版本的素材没有分类：产品素材归「产品」，其余先归「养殖场景」，可以在素材库里改
@@ -183,6 +187,35 @@ async function analyze(m) {
   }
 }
 
+// AI 场景：后台每 10 秒查一次在生成的视频，好了就下载进素材库
+let polling = false;
+async function pollScenes() {
+  if (polling) return; polling = true;
+  try {
+    for (const sc of scenes.filter(x => x.status === 'video')) {
+      const file = `${sc.id}.mp4`;
+      try {
+        const r = await scene.checkVideo(config, { ...sc, frameAbs: path.join(MEDIA, sc.frame) }, path.join(MEDIA, file));
+        if (r.status === 'SUCCEEDED') {
+          const info = await probeMaterial(config, file);
+          const m = { id: newId('m'), name: `AI 场景 · ${sc.sub || catName(sc.cat)} · ${new Date().toLocaleDateString('zh-CN')}`, file, ...info, cuts: [],
+            tags: [...new Set([sc.sub, sc.animal, 'AI 生成'].filter(Boolean))], cat: sc.cat, sub: sc.sub || '', animal: sc.animal || '',
+            productId: sc.cat === 'product' ? sc.productId : null, source: 'AI 生成', status: 'ok', createdAt: Date.now(), sceneId: sc.id, prompt: sc.prompt, ai: null };
+          materials.push(m); save('materials', materials);
+          Object.assign(sc, { status: 'done', materialId: m.id, doneAt: Date.now() });
+        } else if (r.error) { Object.assign(sc, { status: 'failed', error: r.error }); }
+        else if (Date.now() - sc.submittedAt > 23 * 3600000) { Object.assign(sc, { status: 'failed', error: '超过 23 小时还没生成好，任务已过期' }); }
+      } catch (e) { sc.lastError = e.message; }
+    }
+    save('scenes', scenes);
+  } finally { polling = false; }
+}
+setInterval(() => { if (scenes.some(x => x.status === 'video')) pollScenes(); }, 10000);
+function aiSpend() {
+  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
+  return Math.round(scenes.filter(x => x.createdAt >= start.getTime()).reduce((a, x) => a + (x.cost || 0), 0) * 100) / 100;
+}
+
 // 素材缺口：最近 14 天每个小类用了多少次 vs. 有几段
 function gaps() {
   const since = Date.now() - 14 * 86400000, used = {};
@@ -198,10 +231,11 @@ function gaps() {
 
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
-    for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
+    for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
+    if (body.prices) next.prices = { frame: Math.max(0, Number(body.prices.frame) || 0), scenePerSec: Math.max(0, Number(body.prices.scenePerSec) || 0) };
     if (body.map) next.map = { ...next.map, ...body.map };
     if (body.review) next.review = { mode: ['all', 'sample', 'none'].includes(body.review.mode) ? body.review.mode : 'sample', n: Math.max(1, Number(body.review.n) || 2) };
     if (typeof body.apiKey === 'string' && body.apiKey.trim() && !body.apiKey.startsWith('已填写')) next.apiKey = body.apiKey.trim();
@@ -302,6 +336,51 @@ const routes = {
     }
     save('materials', materials); return { ok: true };
   },
+  // ---------- AI 场景 ----------
+  'POST /api/scene/describe': async body => {
+    const product = productById(body.productId), seg = body.segment || {};
+    return scene.describe(config, { text: String(seg.text || ''), role: seg.role, product, catName: catName(body.cat), sub: body.sub, animal: body.animal });
+  },
+  'POST /api/scene/frame': async body => {
+    let sc = scenes.find(x => x.id === body.id);
+    if (!sc) { sc = { id: newId('s'), createdAt: Date.now(), cost: 0 }; scenes.push(sc); }
+    Object.assign(sc, { text: String(body.segment?.text || sc.text || ''), role: body.segment?.role || sc.role || '', productId: body.productId || null,
+      cat: body.cat || sc.cat || 'farm', sub: body.sub ?? sc.sub ?? '', animal: body.animal ?? sc.animal ?? '', prompt: String(body.prompt || ''), motion: String(body.motion || ''), status: 'framing', error: '' });
+    const jpg = `${sc.id}_f${Date.now() % 100000}.jpg`, abs = path.join(MEDIA, jpg);
+    try {
+      if (body.fromMaterialId) {
+        const m = materials.find(x => x.id === body.fromMaterialId); if (!m) throw new Error('素材不存在');
+        await run(config.ffmpeg, ['-y', ...(m.type === 'video' ? ['-ss', ((m.clipStart || 0) + 0.5).toFixed(2)] : []), '-i', path.join(MEDIA, m.file), '-frames:v', '1', '-vf', 'scale=1008:1792:force_original_aspect_ratio=increase,crop=1008:1792', '-q:v', '3', abs]);
+        sc.fromMaterialId = m.id;
+      } else {
+        if (!sc.prompt.trim()) throw new Error('画面描述是空的');
+        const r = await scene.makeFrame(config, sc.prompt, abs, Date.now());
+        if (!r.mock) sc.cost += config.prices.frame;
+        sc.fromMaterialId = null;
+      }
+      if (sc.frame) { try { fs.unlinkSync(path.join(MEDIA, sc.frame)); } catch {} }
+      sc.frame = jpg; sc.status = 'frame';
+    } catch (e) { sc.status = 'failed'; sc.error = e.message; }
+    save('scenes', scenes); return sc;
+  },
+  'POST /api/scene/go': async body => {
+    const sc = scenes.find(x => x.id === body.id); if (!sc || !sc.frame) throw new Error('先生成首帧');
+    sc.duration = Math.min(15, Math.max(2, Math.round(Number(body.duration) || 5)));
+    if (body.motion) sc.motion = String(body.motion);
+    const r = await scene.submitVideo(config, { frameJpg: path.join(MEDIA, sc.frame), motion: sc.motion, duration: sc.duration });
+    Object.assign(sc, { taskId: r.taskId, submittedAt: Date.now(), status: 'video', error: '' });
+    if (!r.mock) sc.cost += sc.duration * config.prices.scenePerSec;
+    save('scenes', scenes); pollScenes(); return sc;
+  },
+  'GET /api/scenes': async (body, q) => {
+    const ids = (q.get('ids') || '').split(',').filter(Boolean);
+    return scenes.filter(x => !ids.length || ids.includes(x.id)).slice(-200);
+  },
+  'DELETE /api/scene': async (body, q) => {
+    const sc = scenes.find(x => x.id === q.get('id'));
+    if (sc && sc.status !== 'video' && sc.status !== 'done') { if (sc.frame) { try { fs.unlinkSync(path.join(MEDIA, sc.frame)); } catch {} } sc.status = 'discarded'; save('scenes', scenes); }
+    return { ok: true };
+  },
   'POST /api/review': async body => {
     const j = jobs.find(x => x.id === body.id); if (!j) throw new Error('视频不存在');
     j.review = body.result === 'returned' ? 'returned' : 'passed'; j.reviewNote = String(body.note || ''); j.reviewedAt = Date.now();
@@ -367,7 +446,7 @@ const routes = {
     const shots = general.reduce((a, m) => a + (m.type === 'video' ? Math.max(1, Math.floor(m.duration / plan.SHOT_BUCKET)) : 1), 0);
     const need = Math.round(batch.reduce((a, it) => a + it.segments.length, 0) / batch.length);
     const gap = shots < need * 2 ? `素材库里的通用素材只能切出约 ${shots} 个不同镜头，而每条视频要 ${need} 个左右，这批视频之间画面会大量重复。建议多传一些企业实拍（鸡舍、饮水、喂料、人员操作等），每段 10 秒以上更好。` : '';
-    return { items: batch, mock: !config.apiKey, skipped, gap };
+    return { items: batch, mock: !config.apiKey, skipped, gap: gap };
   },
   // 批量里改了某一条：重新配画面并重新算相似度
   'POST /api/batch/replan': async body => {

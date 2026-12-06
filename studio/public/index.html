@@ -12,7 +12,7 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small>v2.2.2 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small>v2.3 · 本机运行</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <button data-page="batch" aria-current="page">批量生产</button>
@@ -26,7 +26,7 @@
       <div class="nav-sep"></div>
       <button data-page="settings">设置</button>
     </nav>
-    <div class="rail-foot"><b>还没做的</b>AI 场景（v2.3）、数字人（v2.4）、数据复盘（v2.5）</div>
+    <div class="rail-foot"><b>还没做的</b>数字人（v2.4）、数据复盘（v2.5）</div>
   </aside>
 
   <main>
@@ -94,7 +94,7 @@
         </div>
       </div>
       <div class="step" id="step2">
-        <div class="panel"><div class="spread"><div><h3>每句话配什么画面</h3><p class="hint" style="margin:0">按「段落 → 素材分类」自动配好了。点「换画面」按分类挑。</p></div><button class="btn tiny" id="sReassign">重新自动配</button></div><div id="sShots" style="margin-top:10px"></div></div>
+        <div class="panel"><div class="spread"><div><h3>每句话配什么画面</h3><p class="hint" style="margin:0">按「段落 → 素材分类」自动配好了。点「换画面」按分类挑。</p></div><div class="row"><button class="btn tiny primary hide" id="sAiAll">AI 补画面</button><button class="btn tiny" id="sReassign">重新自动配</button></div></div><div id="sShots" style="margin-top:10px"></div></div>
         <div class="step-foot"><button class="btn" data-back="1">上一步</button><button class="btn primary" id="toStep3">下一步：声音</button></div>
       </div>
       <div class="step" id="step3">
@@ -184,6 +184,14 @@
       <div class="panel" style="margin-bottom:16px"><h3>文案段落用哪类素材</h3><p class="hint">自动配画面时，每句话先按这张表去找分类，再看小类、标签、动物和使用次数。</p>
         <table class="plain map"><thead><tr><th>文案段落</th><th>先找</th><th>找不到再找</th><th>说明</th></tr></thead><tbody id="mapRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button></div></div>
+      <div class="panel" style="margin-bottom:16px"><h3>AI 场景</h3><p class="hint">素材库里没有合适画面时用。先用文生图画首帧，确认后再用图生视频生成（720P、无声）。单价只用来估算花费，请按百炼账单里的实际价格改。</p>
+        <div class="grid2f">
+          <label class="field" style="margin:0"><span>画首帧的模型</span><input type="text" id="setT2i"></label>
+          <label class="field" style="margin:0"><span>生成视频的模型</span><input type="text" id="setI2v"></label>
+          <label class="field" style="margin:0"><span>首帧单价（元/张）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
+          <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPScene"></label>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>出片审看</h3><p class="hint">批量出片后，哪些要有人看一遍再发。</p>
         <div class="row"><select id="setReview" style="width:auto"><option value="sample">抽检：每批随机看几条</option><option value="all">全检：每条都看</option><option value="none">不审看</option></select><label class="row small">每批抽 <input type="number" id="setReviewN" min="1" style="width:70px"> 条</label><button class="btn primary" data-savecfg>保存</button></div></div>
       <div class="panel keytest"><h3>视频合成</h3>
