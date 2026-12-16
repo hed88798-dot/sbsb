@@ -1,12 +1,19 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
 const lvl = v => v >= 0.6 ? 'r' : v >= 0.4 ? 'a' : 'g';
-const VOICES = [['Cherry', '芊悦（阳光女声）'], ['Ethan', '晨煦（阳光男声）'], ['Serena', '苏瑶（温柔女声）'], ['Chelsie', '千雪（二次元女声）'], ['Dylan', '北京话男声'], ['Sunny', '四川话女声'], ['Rocky', '粤语男声']];
+const okVoices = () => S.voices.filter(v => v.status === undefined || v.status === 'OK');
+const voiceLabel = v => `${v.name}${v.gender ? '（' + v.gender + (v.desc ? '·' + v.desc : '') + '）' : v.desc ? '（' + v.desc + '）' : ''}${v.kind === 'clone' ? ' · 复刻' : ''}`;
+const voiceOpts = () => okVoices().map(v => `<option value="${v.id}">${esc(voiceLabel(v))}</option>`).join('');
+const voiceById = id => S.voices.find(v => v.id === id);
+const AVATAR = { none: '不用', ends: '开头和结尾', full: '全程', mix: '混着用' };
 const NATURES = { kepu: ['科普', '讲养殖知识，建立信任'], yinliu: ['引流', '引导私信、留言'], daihuo: ['带货', '挂小黄车直接卖'] };
 const PAGES = {
+  data: ['数据复盘', '把各平台的数据导进来，看哪类视频效果好，下一批照着调'],
+  voices: ['音色库', '管理配音用的音色：系统音色、复刻自己的声音'],
+  people: ['数字人形象', '数字人出镜用的形象照片，每个都要有本人授权'],
   batch: ['批量生产', '一次出一批：文案可以用企业自己的、仿写参考文案、或让 AI 按产品资料写'],
   studio: ['单条精做', '一条一条细改：文案 → 分镜 → 声音 → 生成'],
   videos: ['成片', '合成好的视频；需要审看的先看一遍再发'],
@@ -40,6 +47,7 @@ function go(p) {
   $$('.page').forEach(s => s.classList.toggle('active', s.id === 'page-' + p));
   $('#pageTitle').textContent = PAGES[p][0]; $('#pageSub').textContent = PAGES[p][1];
   if (p === 'library') renderLibrary();
+  if (p === 'data') renderData();
   window.scrollTo(0, 0);
 }
 $$('.nav button').forEach(b => b.onclick = () => go(b.dataset.page));
@@ -70,9 +78,12 @@ function renderAll() {
   const sa = $('#sAccount').value; $('#sAccount').innerHTML = '<option value="">暂不指定</option>' + accOpts; $('#sAccount').value = sa;
   const va = $('#vAccount').value; $('#vAccount').innerHTML = '<option value="">全部账号</option>' + accOpts; $('#vAccount').value = va;
   const fp = $('#fProduct').value; $('#fProduct').innerHTML = '<option value="">全部产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join(''); $('#fProduct').value = fp;
-  const vo = VOICES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
-  for (const id of ['bVoice', 'sVoice']) if (!$('#' + id).options.length) { $('#' + id).innerHTML = vo; $('#' + id).value = c.voice; }
-  $('#setVoice').innerHTML = vo; $('#setVoice').value = c.voice;
+  const vo = voiceOpts();
+  for (const id of ['sVoice', 'setVoice', 'vDefault']) { const el = $('#' + id), keep = el.value; el.innerHTML = vo; el.value = (id === 'sVoice' && keep && voiceById(keep)) ? keep : c.voice; }
+  const po = S.presenters.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('') || '<option value="">还没有形象，先去「数字人形象」添加</option>';
+  for (const id of ['bPresenter', 'sPresenter']) { const el = $('#' + id), keep = el.value; el.innerHTML = po; if (keep && S.presenters.some(p => p.id === keep)) el.value = keep; }
+  $('#nPend').textContent = S.pendingData || '';
+  renderVoices(); renderPeople(); renderAvatarNote();
   $('#accPlat').innerHTML = Object.entries(S.plats).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   renderBatchCfg(); renderVideos(); renderProducts(); renderAccounts(); renderAssets(); renderSettings();
 }
@@ -173,11 +184,24 @@ function renderBatchCfg() {
   const count = own ? n : +segVal('bCount');
   $('#bEst').textContent = `${count} 条 · 分配到 ${$$('[data-bacc]:checked').length} 个账号`;
   if (!$('#bCopy').innerHTML) renderCopy($('#bCopy'), CB, false);
+  const vk = new Set($$('[data-bvoice]:checked').map(c => c.dataset.bvoice)), vFirst = !$('#bVoices').dataset.init;
+  $('#bVoices').innerHTML = okVoices().map(v => `<label><input type="checkbox" data-bvoice="${v.id}" ${(vFirst ? v.id === S.config.voice : vk.has(v.id)) ? 'checked' : ''}>${esc(voiceLabel(v))}</label>`).join('');
+  $('#bVoices').dataset.init = 1;
+  $('#bPresenterWrap').classList.toggle('hide', segVal('bAvatar') === 'none');
+  renderPref();
 }
 $('#bProduct').onchange = renderBatchCfg;
 $('#bNature').addEventListener('click', e => { const b = e.target.closest('.pick'); if (!b) return; $$('#bNature .pick').forEach(x => x.setAttribute('aria-pressed', x === b)); renderBatchCfg(); });
 $('#bAccs').addEventListener('change', renderBatchCfg);
 $('#bCount').addEventListener('segchange', renderBatchCfg);
+$('#bAvatar').addEventListener('segchange', renderBatchCfg);
+$('#sAvatar').addEventListener('segchange', renderAvatarNote);
+$('#sPresenter').onchange = renderAvatarNote;
+const avatarSecs = () => { const segs = SD.segments.length ? SD.segments : SD.paragraphs; const m = segVal('sAvatar'); if (m === 'none' || !segs.length) return 0; const pick = m === 'full' ? segs : segs.filter((s, i) => i === 0 || i === segs.length - 1 || /开头|结尾|下单|引导/.test(s.role || '')); return Math.round(pick.reduce((a, s) => a + String(s.text).replace(/\s/g, '').length / 4.5 + 0.25, 0)); };
+function renderAvatarNote() {
+  const m = segVal('sAvatar'), secs = avatarSecs();
+  $('#sAvatarNote').textContent = m === 'none' ? '' : !S.presenters.length ? '还没有数字人形象，先去「数字人形象」里添加。' : `${AVATAR[m]}出镜约 ${secs} 秒，费用约 ¥${(secs * (S.config.prices?.avatarPerSec || 0.5)).toFixed(1)}，要等 ${Math.ceil(secs / 18) * 5}–${Math.ceil(secs / 18) * 10} 分钟。`;
+}
 
 $('#bGen').onclick = async () => {
   const accountIds = $$('[data-bacc]:checked').map(c => c.dataset.bacc);
@@ -185,7 +209,9 @@ $('#bGen').onclick = async () => {
   if (CB.mode === 'own' && !CB.scripts.some(x => x.trim())) return toast('先贴企业文案');
   if (CB.mode === 'ref' && !CB.skeleton) return toast('先拆解参考文案的骨架');
   const params = { ...copyBody(CB), productId: $('#bProduct').value, nature: $('#bNature [aria-pressed="true"]').dataset.n, band: segVal('bBand'), count: +segVal('bCount'), accountIds,
-    voices: $('#bVoiceMix').checked ? VOICES.slice(0, 3).map(v => v[0]) : [$('#bVoice').value] };
+    voices: $$('[data-bvoice]:checked').map(c => c.dataset.bvoice), avatarMode: segVal('bAvatar'), presenterId: $('#bPresenter').value, pref: BPREF ? { hook: BPREF.hook, avatar: BPREF.avatar, voice: BPREF.voice } : null };
+  if (!params.voices.length) params.voices = [S.config.voice];
+  if (params.avatarMode !== 'none' && !S.presenters.length) return toast('还没有数字人形象，先去「数字人形象」里添加');
   const b = $('#bGen'); b.disabled = true; const old = b.textContent; b.textContent = CB.mode === 'own' ? '正在分段、检查、配画面…' : 'AI 正在写文案、配画面…';
   try {
     const r = await api('POST', '/api/batch', params);
@@ -209,7 +235,7 @@ function renderBatchResult() {
     const strip = `<div class="strip2">${it.segments.map(s => { const m = mat(s.materialId); return `<i ${m ? `style="background-image:url('${thumbUrl(m)}')"` : ''} title="${esc(s.text)}"></i>`; }).join('')}</div>`;
     const row = `<tr><td><input type="checkbox" data-keep="${i}" ${it.keep ? 'checked' : ''} aria-label="保留第 ${i + 1} 条"></td><td class="num">${i + 1}</td>
       <td class="headcell">${esc(it.paragraphs[0]?.text || '')}<div class="small muted">${esc(it.title || '')}</div></td>
-      <td><select data-bacc2="${i}" style="width:auto;font-size:12px;padding:3px 6px">${accOpts(it.account)}</select></td>
+      <td><select data-bacc2="${i}" style="width:auto;font-size:12px;padding:3px 6px">${accOpts(it.account)}</select><div class="small muted" style="margin-top:3px">${esc(voiceById(it.voice)?.name || '')}${it.avatarMode && it.avatarMode !== 'none' ? ' · 数字人' + AVATAR[it.avatarMode] : ''}${it.followsPref ? ' · <span style="color:var(--pine)">按建议</span>' : ''}</div></td>
       <td class="num">${it.secs} 秒</td><td>${strip}</td>
       <td><span class="ov ${lvl(it.shotOverlap.v)}" title="和${esc(it.shotOverlap.with)}最像">${pct(it.shotOverlap.v)}</span></td>
       <td><span class="ov ${lvl(it.textSim.v)}" title="和${esc(it.textSim.with)}最像">${pct(it.textSim.v)}</span></td>
@@ -219,6 +245,8 @@ function renderBatchResult() {
     if (BT.open !== i) return row;
     const hasIssue = it.paragraphs.some(p => p.issues?.length);
     return row + `<tr class="detail"><td></td><td colspan="${ref ? 10 : 9}">
+      <div class="row" style="margin-bottom:10px"><label class="row small">配音 <select data-bvo="${i}" style="width:auto;font-size:12px;padding:3px 6px">${okVoices().map(v => `<option value="${v.id}" ${v.id === it.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+        <label class="row small">数字人 <select data-bav="${i}" style="width:auto;font-size:12px;padding:3px 6px">${['none', 'ends', 'full'].map(k => `<option value="${k}" ${k === (it.avatarMode || 'none') ? 'selected' : ''}>${AVATAR[k]}</option>`).join('')}</select></label></div>
       <div class="small muted" style="margin-bottom:8px">${own ? '企业文案，可以直接改字。' : ''}改完点「保存修改」会重新配画面、重新检查。段落作用决定配哪类画面，判断错了可以改。</div>
       ${it.paragraphs.map((p, k) => `<div class="pe" style="grid-template-columns:110px 1fr"><select data-brole="${i}:${k}">${roleOpts(p.role)}</select><div><textarea class="plain ${p.issues?.length ? 'bad' : ''}" rows="2" data-bp="${i}:${k}">${esc(p.text)}</textarea>${issuesHtml(p)}</div></div>`).join('')}
       <div class="row" style="margin:6px 0 12px">${hasIssue ? `<button class="btn tiny" data-fixi="${i}">合规改写（只改标红的句子）</button>` : ''}<button class="btn tiny primary" data-savei="${i}">保存修改</button></div>
@@ -227,10 +255,11 @@ function renderBatchResult() {
   }).join('');
   const kept = BT.items.filter(x => x.keep);
   const weak = BT.items.flatMap((it, i) => it.keep ? it.segments.map((s, k) => ({ it, i, k, s })).filter(x => x.s.weak) : []);
+  const avSecs = kept.reduce((a, x) => a + (x.avatarMode === 'full' ? x.secs : x.avatarMode === 'ends' ? Math.min(x.secs, Math.round(x.secs * 0.35)) : 0), 0);
   const secs = kept.reduce((a, x) => a + x.secs, 0), chars = kept.reduce((a, x) => a + x.paragraphs.map(p => p.text).join('').length, 0);
   box.innerHTML = (weak.length ? `<div class="banner" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px"><span>勾选的视频里有 <b>${weak.length}</b> 句画面不对口（素材库里没有合适的，先用别的画面顶上了）。可以用 AI 补，先看首帧再决定。</span><button class="btn primary" id="bAiGaps">AI 补这 ${weak.length} 句的画面</button></div>` : '') + `<div class="batch-head"><div><h3>这一批：${BT.items.length} 条</h3><div class="small muted">镜头重合：和本批其它视频、已出片视频比，用了多少相同的镜头（产品素材不算）。文案相似：和文案库、本批其它文案比。${ref ? '参考相似：和参考文案比，超过 40% 就像搬运了。' : ''}超过 60% 或有高风险的默认不勾选，你可以自己决定。</div></div></div>
     <table class="batch"><thead><tr><th></th><th>#</th><th>开头</th><th>发到</th><th>约</th><th>画面</th><th>镜头重合</th><th>文案相似</th>${ref ? '<th>参考相似</th>' : ''}<th>检查</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="sticky-foot"><div class="nums"><div><small>已勾选</small><b>${kept.length} 条</b></div><div><small>总时长约</small><b>${Math.floor(secs / 60)} 分 ${secs % 60} 秒</b></div><div><small>配音费用约</small><b>¥${(chars * 2 / 10000 * 0.8).toFixed(2)}</b></div></div>
+    <div class="sticky-foot"><div class="nums"><div><small>已勾选</small><b>${kept.length} 条</b></div><div><small>总时长约</small><b>${Math.floor(secs / 60)} 分 ${secs % 60} 秒</b></div><div><small>配音费用约</small><b>¥${(chars * 2 / 10000 * 0.8).toFixed(2)}</b></div>${avSecs ? `<div><small>数字人约 ${avSecs} 秒</small><b>¥${(avSecs * S.config.prices.avatarPerSec).toFixed(1)}</b></div>` : ''}</div>
     <button class="btn primary" id="bRender" ${kept.length ? '' : 'disabled'}>合成勾选的 ${kept.length} 条</button></div>`;
 }
 async function replan(i, opts = {}) {
@@ -242,6 +271,8 @@ $('#bResult').addEventListener('change', e => {
   const k = e.target.closest('[data-keep]'); if (k) { BT.items[+k.dataset.keep].keep = k.checked; return renderBatchResult(); }
   const a = e.target.closest('[data-bacc2]'); if (a) { BT.items[+a.dataset.bacc2].account = a.value; return; }
   const r = e.target.closest('[data-brole]'); if (r) { const [i, j] = r.dataset.brole.split(':').map(Number); BT.items[i].paragraphs[j].role = r.value; }
+  const bv = e.target.closest('[data-bvo]'); if (bv) { BT.items[+bv.dataset.bvo].voice = bv.value; return renderBatchResult(); }
+  const ba = e.target.closest('[data-bav]'); if (ba) { const it = BT.items[+ba.dataset.bav]; if (ba.value !== 'none' && !S.presenters.length) { toast('还没有数字人形象'); ba.value = 'none'; return; } it.avatarMode = ba.value; it.presenterId = it.presenterId || $('#bPresenter').value || S.presenters[0]?.id; return renderBatchResult(); }
 });
 $('#bResult').addEventListener('input', e => { const t = e.target.closest('[data-bp]'); if (t) { const [i, k] = t.dataset.bp.split(':').map(Number); BT.items[i].paragraphs[k].text = t.value; } });
 $('#bResult').addEventListener('click', async e => {
@@ -400,11 +431,11 @@ $('#sAiAll').onclick = () => openScenes(SD.segments.map((s, k) => s.weak ? singl
 $('#sShots').onclick = e => { const ai = e.target.closest('[data-ais]'); if (ai) return openScenes([singleGap(+ai.dataset.ais)]); const b = e.target.closest('[data-pick]'); if (!b) return; const k = +b.dataset.pick; openPicker({ seg: SD.segments[k], productId: $('#sProduct').value, account: $('#sAccount').value, onPick: id => { SD.segments[k].materialId = id; SD.segments[k].start = 0; SD.segments[k].weak = ''; renderShots(); } }); };
 $('#toStep3').onclick = () => goStep(3);
 $('#toStep4').onclick = () => goStep(4);
-$('#sListen').onclick = async () => { $('#sListenMsg').textContent = '生成中…'; try { const r = await api('POST', '/api/test/tts', { text: SD.segments[0]?.text || SD.paragraphs[0]?.text || '你好', voice: $('#sVoice').value }); $('#sAudio').src = r.url; $('#sAudio').classList.remove('hide'); $('#sAudio').play(); $('#sListenMsg').textContent = ''; } catch (e) { $('#sListenMsg').textContent = e.message; } };
+$('#sListen').onclick = async () => { $('#sListenMsg').textContent = '生成中…'; try { const r = await api('POST', '/api/voices/preview', { text: SD.segments[0]?.text || SD.paragraphs[0]?.text || '你好', id: $('#sVoice').value }); if (r.note) toast(r.note); $('#sAudio').src = r.url; $('#sAudio').classList.remove('hide'); $('#sAudio').play(); $('#sListenMsg').textContent = ''; } catch (e) { $('#sListenMsg').textContent = e.message; } };
 function renderSummary() {
   const text = SD.paragraphs.map(p => p.text).join(''), n = text.replace(/\s/g, '').length;
   const withM = SD.segments.filter(s => s.materialId).length, reds = SD.checks.filter(c => c.level === 'red');
-  $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（素材 ${withM} 个，纯色底 ${SD.segments.length - withM} 个）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(VOICES.find(v => v[0] === $('#sVoice').value)?.[1] || '')}，费用约 ¥${(n * 2 / 10000 * 0.8).toFixed(3)}</td></tr></tbody></table>` +
+  $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（素材 ${withM} 个，纯色底 ${SD.segments.length - withM} 个）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(voiceById($('#sVoice').value)?.name || '')}，费用约 ¥${(n * 2 / 10000 * 0.8).toFixed(3)}</td></tr>${segVal('sAvatar') !== 'none' ? `<tr><td>数字人</td><td>${esc(S.presenters.find(p => p.id === $('#sPresenter').value)?.name || '未选')} · ${AVATAR[segVal('sAvatar')]}，约 ${avatarSecs()} 秒，费用约 ¥${(avatarSecs() * S.config.prices.avatarPerSec).toFixed(1)}；要等 ${Math.ceil(avatarSecs() / 18) * 5}–${Math.ceil(avatarSecs() / 18) * 10} 分钟</td></tr>` : ''}</tbody></table>` +
     (reds.length ? `<ul class="ck-list" style="margin-top:10px">${reds.map(c => `<li class="red">${esc(c.title)}</li>`).join('')}</ul><label class="row small" style="margin-top:6px"><input type="checkbox" id="sRiskOk" style="width:auto">我知道有上面这些风险，仍然出片（会记录这次确认）</label>` : '<div class="small" style="color:var(--pine);margin-top:8px">发布前检查没有高风险。</div>');
   if (!$('#sTitle').value) { const p = S.products.find(x => x.id === $('#sProduct').value); $('#sTitle').value = (p?.short || '') + (SD.paragraphs[0]?.text || '').slice(0, 12); }
 }
@@ -412,7 +443,7 @@ $('#sRender').onclick = async () => {
   const reds = SD.checks.filter(c => c.level === 'red');
   if (reds.length && !$('#sRiskOk')?.checked) return toast('有高风险提醒，请先勾选确认，或回到第 1 步改文案');
   try {
-    const j = await api('POST', '/api/render', { title: $('#sTitle').value, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
+    const j = await api('POST', '/api/render', { title: $('#sTitle').value, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, avatarMode: segVal('sAvatar'), presenterId: $('#sPresenter').value, mode: CSg.mode, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
     SD.jobId = j.id; toast('已开始合成'); pollSingle();
   } catch (e) { toast(e.message, 5000); }
 };
@@ -436,12 +467,13 @@ function renderVideos() {
     <div class="vgrid" style="margin-top:12px">${rv.map(j => `<div class="vcard"><video src="/outputs/${encodeURIComponent(j.output)}" controls preload="metadata" playsinline></video><b>${esc(j.title)}</b><div class="small muted">${esc(accName(j.account))}</div><div class="row" style="margin-top:8px"><button class="btn tiny primary" data-rv="passed" data-id="${j.id}">通过</button><button class="btn tiny" data-rv="returned" data-id="${j.id}">退回</button></div></div>`).join('')}</div></div>` : '';
   $('#vGrid').innerHTML = list.length ? list.map(j => {
     const media = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls preload="metadata" playsinline></video>`
-      : `<div class="ph">${j.status === 'failed' ? '<span>合成失败</span>' : `<span>${esc(j.step || '排队中')}</span><div class="pbar"><i style="width:${j.progress || 0}%"></i></div>`}</div>`;
+      : `<div class="ph">${j.status === 'failed' ? '<span>合成失败</span>' : `<span>${esc(j.step || '排队中')}</span><div class="pbar"><i style="width:${j.progress || 0}%"></i></div>${j.status === 'avatar' ? '<span class="small">可以关掉页面，好了会自动合成</span>' : ''}`}</div>`;
     const rvTag = j.review === 'pending' ? '<span class="flag a">待审看</span>' : j.review === 'passed' ? '<span class="flag g">已审看</span>' : j.review === 'returned' ? '<span class="flag r">已退回</span>' : '';
     return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
-      <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
+      ${j.status === 'done' ? videoExtra(j) : ''}
+      <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a><button class="btn tiny" data-pub="${j.id}">${j.publish ? '改发布' : '登记发布'}</button><button class="btn tiny" data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
   }).join('') : '<div class="empty" style="grid-column:1/-1">还没有成片。去「批量生产」或「单条精做」出第一条。</div>';
-  if (S.jobs.some(j => j.status === 'queued' || j.status === 'running')) { clearTimeout(renderVideos._t); renderVideos._t = setTimeout(async () => { const s = await api('GET', '/api/state'); S.jobs = s.jobs; renderVideos(); }, 1500); }
+  if (S.jobs.some(j => ['queued', 'running', 'avatar'].includes(j.status)) && !VOPEN.id) { clearTimeout(renderVideos._t); renderVideos._t = setTimeout(async () => { const s = await api('GET', '/api/state'); S.jobs = s.jobs; renderVideos(); }, 1500); }
 }
 $('#vAccount').onchange = renderVideos;
 $('#page-videos').addEventListener('click', async e => {
@@ -583,6 +615,7 @@ async function confirmPending(t) {
   toast(r.split ? `已入库，切成了 ${r.split} 个镜头` : '已入库'); refresh();
 }
 $('#btnUpload').onclick = () => {
+  $('#upModal').style.width = '';
   $('#upModal').innerHTML = `<h3>上传素材</h3><p class="hint" style="margin:0 0 6px">先说清楚这批大概是什么，再选文件。一批里内容不一样也没关系，入库前每段都能再改。</p>
     <label class="f">大致分类</label><select id="upCat"><option value="">不确定，让 AI 判断</option>${catOptions('', '')}</select>
     <label class="f">动物</label><select id="upAnimal"><option value="">不限</option><option>鸡</option><option>鸭</option><option>猪</option></select>
@@ -615,6 +648,7 @@ function renderSettings() {
   $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen-vl-plus'; $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
   $('#setFont').value = c.font; $('#setFontsDir').value = c.fontsDir || ''; $('#setFfmpeg').value = c.ffmpeg; $('#setFfprobe').value = c.ffprobe;
   $('#setReview').value = c.review.mode; $('#setReviewN').value = c.review.n;
+  $('#setAvModel').value = c.avatarModel || 'wan2.2-s2v'; $('#setAvRes').value = c.avatarResolution || '480P'; $('#setPAvatar').value = c.prices.avatarPerSec; $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
   $('#setT2i').value = c.t2iModel || 'wan2.6-t2i'; $('#setI2v').value = c.i2vModel || 'wan2.6-i2v-flash'; $('#setPFrame').value = c.prices.frame; $('#setPScene').value = c.prices.scenePerSec;
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
   const opts = sel => S.cats.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.name}</option>`).join('');
@@ -622,7 +656,7 @@ function renderSettings() {
 }
 async function saveCfg() {
   const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, i2vModel: $('#setI2v').value, prices: { frame: $('#setPFrame').value, scenePerSec: $('#setPScene').value }, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, i2vModel: $('#setI2v').value, prices: { frame: $('#setPFrame').value, scenePerSec: $('#setPScene').value, avatarPerSec: $('#setPAvatar').value }, avatarModel: $('#setAvModel').value, avatarResolution: $('#setAvRes').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
@@ -760,3 +794,203 @@ $('#drawer').addEventListener('click', async e => {
     if (b.id === 'scAllGo') { b.disabled = true; for (const g of SC.gaps.filter(g => !g.skip && !isFollower(g) && SC.scenes[g.sceneId]?.status === 'frame')) await goVideo(g); toast('已提交，生成好会自动换上。可以关掉这个面板，接着做别的'); }
   } catch (err) { toast(err.message, 6000); drawScenes(); }
 });
+
+
+/* =========================================================
+   数据建议喂回批量生产
+   ========================================================= */
+let BPREF = null;
+function renderPref() {
+  const el = $('#bPref'); if (!el) return;
+  if (!BPREF) { el.innerHTML = ''; return; }
+  const parts = [BPREF.hook && `用<b>${esc(BPREF.hook)}</b>式开头`, BPREF.avatar && `数字人<b>${AVATAR[BPREF.avatar]}</b>`, BPREF.voice && `配音用<b>${esc(voiceById(BPREF.voice)?.name || '')}</b>`].filter(Boolean);
+  el.innerHTML = `<div class="banner" style="display:flex;justify-content:space-between;gap:12px;align-items:center"><span>按数据复盘的建议：这一批约 6 成${parts.join('、')}，4 成继续换着试，方便下一轮对照。${BPREF.hook && CB.mode !== 'ai' ? '（开头方式只在「AI 按产品资料写」时生效）' : ''}</span><button class="btn tiny" id="bPrefOff">不按建议</button></div>`;
+}
+document.addEventListener('click', e => { if (e.target.closest('#bPrefOff')) { BPREF = null; renderPref(); } });
+
+/* =========================================================
+   成片：登记发布、手动填数据
+   ========================================================= */
+const MFIELDS = [['plays', '播放量'], ['finish', '完播率 %'], ['likes', '点赞'], ['comments', '评论'], ['shares', '分享'], ['follows', '涨粉'], ['leads', '私信/线索'], ['clicks', '商品点击'], ['orders', '成交订单']];
+let VOPEN = { id: null, kind: null };
+function videoExtra(j) {
+  const pub = j.publish ? `<div class="small" style="color:var(--pine)">已发布 ${new Date(j.publish.at).toLocaleDateString('zh-CN')}${j.publish.link || j.publish.itemId ? ' · 已登记链接' : ''}</div>` : '';
+  const met = j.metrics ? `<div class="small muted">播放 ${j.metrics.plays}${Number.isFinite(j.metrics.finish) ? ' · 完播 ' + j.metrics.finish + '%' : ''}</div>` : '';
+  let form = '';
+  if (VOPEN.id === j.id && VOPEN.kind === 'pub') form = `<div class="script-box" style="margin-top:8px"><label class="field" style="margin:0 0 6px"><span>发到哪个账号</span><select data-pacc>${S.accounts.map(a => `<option value="${a.id}" ${a.id === (j.publish?.account || j.account) ? 'selected' : ''}>${esc(accName(a.id))}</option>`).join('')}</select></label>
+    <label class="field" style="margin:0 0 6px"><span>作品链接或作品 ID（可不填，填了导数据时对得更准）</span><input type="text" data-plink value="${esc(j.publish?.link || j.publish?.itemId || '')}"></label>
+    <label class="field" style="margin:0 0 6px"><span>发布日期</span><input type="date" data-pat value="${new Date(j.publish?.at || Date.now()).toISOString().slice(0, 10)}"></label>
+    <div class="row"><button class="btn tiny primary" data-psave="${j.id}">保存</button>${j.publish ? `<button class="btn tiny" data-pclear="${j.id}">取消登记</button>` : ''}</div></div>`;
+  if (VOPEN.id === j.id && VOPEN.kind === 'met') form = `<div class="script-box" style="margin-top:8px"><div class="grid2f" style="gap:6px">${MFIELDS.map(([k, n]) => `<label class="field" style="margin:0"><span>${n}</span><input type="number" data-mk="${k}" value="${j.metrics?.[k] ?? ''}" min="0" step="any"></label>`).join('')}</div><div class="row" style="margin-top:8px"><button class="btn tiny primary" data-msave="${j.id}">保存数据</button></div></div>`;
+  return pub + met + form;
+}
+$('#page-videos').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pub],[data-met],[data-psave],[data-pclear],[data-msave]'); if (!b) return;
+  const card = b.closest('.vcard');
+  try {
+    if (b.dataset.pub) { VOPEN = VOPEN.id === b.dataset.pub && VOPEN.kind === 'pub' ? {} : { id: b.dataset.pub, kind: 'pub' }; return renderVideos(); }
+    if (b.dataset.met) { VOPEN = VOPEN.id === b.dataset.met && VOPEN.kind === 'met' ? {} : { id: b.dataset.met, kind: 'met' }; return renderVideos(); }
+    if (b.dataset.psave) { const v = card.querySelector('[data-plink]').value.trim(); await api('POST', '/api/publish', { id: b.dataset.psave, account: card.querySelector('[data-pacc]').value, link: /^https?:/.test(v) ? v : '', itemId: /^https?:/.test(v) ? '' : v, at: card.querySelector('[data-pat]').value }); toast('已登记发布'); }
+    if (b.dataset.pclear) { await api('POST', '/api/publish', { id: b.dataset.pclear, clear: true }); toast('已取消登记'); }
+    if (b.dataset.msave) { const m = {}; card.querySelectorAll('[data-mk]').forEach(i => { if (i.value !== '') m[i.dataset.mk] = +i.value; }); await api('POST', '/api/metrics', { id: b.dataset.msave, metrics: m }); toast('已保存数据'); }
+    VOPEN = {}; refresh();
+  } catch (err) { toast(err.message, 5000); }
+});
+
+/* =========================================================
+   数据复盘
+   ========================================================= */
+let DR = null;
+async function renderData() {
+  const nature = segVal('dNature'), metric = $('#dMetric').value;
+  DR = await api('GET', `/api/review?nature=${nature}&metric=${metric || ''}`);
+  $('#dMetric').innerHTML = DR.metrics.map(m => `<option value="${m.key}" ${m.key === DR.metric ? 'selected' : ''}>${m.name}</option>`).join('') || '<option>还没有数据</option>';
+  const pend = DR.pending;
+  $('#dPending').innerHTML = pend.length ? `<div class="banner" style="margin-bottom:14px">${pend.length} 条成片还没有数据。发布两三天后，从抖音、快手、视频号的创作者后台导出作品数据表（Excel 或 CSV），点右上角「导入平台数据表」，系统会按作品链接、标题和发布时间自动对上。也可以在「成片」里每条点「填数据」手动填。</div>` : '';
+  const M = DR.metrics.find(m => m.key === DR.metric), fmt = v => v === null || v === undefined || !Number.isFinite(v) ? '—' : DR.metric === 'plays' ? (v >= 10000 ? (v / 10000).toFixed(1) + ' 万' : Math.round(v)) : /率/.test(M?.name || '') ? v.toFixed(1) + '%' : v.toFixed(2);
+  if (!DR.count) { $('#dKpis').innerHTML = ''; $('#dMain').innerHTML = '<div class="empty">这一类还没有带数据的视频。先在「成片」里登记发布，过两三天再把平台数据导进来。</div>'; return; }
+  $('#dKpis').innerHTML = [['有数据的视频', DR.count + ' 条', `另有 ${pend.length} 条待回填`], ['总播放', DR.kpis.plays >= 10000 ? (DR.kpis.plays / 10000).toFixed(1) + ' 万' : DR.kpis.plays, '只比比率，不比播放量大小'], ['平均' + (M?.name || ''), fmt(DR.kpis.avg), nature === 'all' ? '科普、引流、带货混在一起' : ''], ...(DR.metric !== 'finish' ? [['平均完播率', DR.kpis.finish !== null ? DR.kpis.finish.toFixed(1) + '%' : '—', '']] : [])].map(([a, b, c]) => `<div class="kpi"><small>${a}</small><b>${b}</b><span class="small muted">${c}</span></div>`).join('');
+  const li = (v, seed) => `<li style="display:grid;grid-template-columns:1fr auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(v.head)}">${esc(v.head)}</div><div class="small muted">${Object.entries(v.features).filter(([k]) => ['开头方式', '开头画面', '数字人', '时长'].includes(k)).map(([k, x]) => `${k}：${esc(x)}`).join(' · ')}</div>
+    <div class="row" style="margin-top:4px">${v.output ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(v.output)}" target="_blank">看视频</a>` : ''}${seed ? `<button class="btn tiny" data-seed="${v.id}">以它为种子裂变</button>` : ''}</div></div><b>${fmt(v.value)}</b></li>`;
+  const sg = DR.suggest, has = Object.values(sg).some(Boolean);
+  const pts = DR.stats.filter(f => f.solid.length >= 2 && f.spread > 0).sort((a, b) => b.spread / (Math.abs(b.solid[0].avg) || 1) - a.spread / (Math.abs(a.solid[0].avg) || 1)).slice(0, 3)
+    .map(f => { const hi = f.solid[0], lo = f.solid[f.solid.length - 1]; return `「${f.name}」差别最明显：<b>${esc(hi.k)}</b>的视频平均${M.name} ${fmt(hi.avg)}，<b>${esc(lo.k)}</b>的只有 ${fmt(lo.avg)}（各 ${hi.n} 条、${lo.n} 条）。`; });
+  const sugText = [sg.hook && `用<b>${esc(sg.hook.value)}</b>式开头`, sg.open && `开头多用<b>${esc(sg.open.value)}</b>画面`, sg.avatar && `数字人<b>${esc(sg.avatar.value)}</b>`, sg.voice && `配音用<b>${esc(sg.voice.value)}</b>`, sg.band && `时长控制在<b>${esc(sg.band.value)}</b>`].filter(Boolean);
+  $('#dMain').innerHTML = `<div class="panel" style="margin:16px 0"><h3>复盘</h3>
+      ${pts.length ? `<ol>${pts.map(x => `<li>${x}</li>`).join('')}</ol>` : `<p class="small muted">各维度还看不出明显差别（每组至少要 4 条视频才比较）。数据越多越准。</p>`}
+      <div style="margin-top:6px"><b>下一批建议：</b>${sugText.length ? sugText.join('，') + '。约 6 成按建议做，4 成继续换着试。' : '目前差别都不明显，继续保持多样。'}</div>
+      ${has ? '<div class="row" style="margin-top:12px"><button class="btn primary" id="dUsePref">按这个建议生成一批</button></div>' : ''}
+      <div class="small muted" style="margin-top:10px;background:#F6F8F6;border-radius:8px;padding:8px 10px">共 ${DR.count} 条视频，样本${DR.count < 30 ? '偏少，结论仅供参考' : '尚可'}。这些是「一起出现」的规律，不一定是原因，比如某类开头的视频也可能恰好发在流量好的时段。最可靠的验证方式是下一批只改一个地方，对比数据。</div></div>
+    <div class="two"><div class="panel"><h3>表现最好的 5 条</h3><p class="hint">可以拿来当种子，仿写出一批新的。</p><ul style="list-style:none;padding:0;margin:0">${DR.top.map(v => li(v, true)).join('')}</ul></div>
+      <div class="panel"><h3>表现最差的 ${DR.bottom.length || ''} 条</h3><p class="hint">看看它们有什么共同点，下一批避开。</p><ul style="list-style:none;padding:0;margin:0">${DR.bottom.map(v => li(v, false)).join('') || '<li class="small muted">视频超过 5 条后才单独列出最差的几条。</li>'}</ul></div></div>
+    <div class="panel" style="margin-top:16px"><h3>按视频特征对比</h3><p class="hint">灰色表示样本少于 4 条，先别下结论。</p>
+      <div class="two">${DR.stats.map(f => { const max = Math.max(...f.groups.map(g => Math.abs(g.avg)), 0.0001); return `<div style="margin-bottom:14px"><b style="font-size:14px">${esc(f.name)}</b>${f.groups.map(g => `<div style="display:grid;grid-template-columns:96px 1fr 70px 52px;gap:8px;align-items:center;font-size:13px;margin-top:5px;${g.n < 4 ? 'opacity:.45' : ''}"><span>${esc(g.k)}</span><span style="background:#EEF2EE;border-radius:3px;height:10px;overflow:hidden"><i style="display:block;height:100%;width:${Math.abs(g.avg) / max * 100}%;background:var(--pine)"></i></span><span style="text-align:right">${fmt(g.avg)}</span><span class="small muted">${g.n} 条</span></div>`).join('')}</div>`; }).join('')}</div></div>`;
+}
+$('#dNature').addEventListener('segchange', () => { $('#dMetric').value = ''; renderData(); });
+$('#dMetric').onchange = renderData;
+$('#page-data').addEventListener('click', async e => {
+  const sd = e.target.closest('[data-seed]');
+  if (sd) {
+    const v = [...DR.top, ...DR.bottom].find(x => x.id === sd.dataset.seed);
+    CB.mode = 'ref'; CB.refText = v.script; CB.skeleton = null; renderCopy($('#bCopy'), CB, false); renderBatchCfg(); go('batch');
+    toast('已把这条放进「参考仿写」，点「拆解骨架」后生成'); return;
+  }
+  if (e.target.closest('#dUsePref')) {
+    const sg = DR.suggest, avMap = { '全程': 'full', '开头和结尾': 'ends', '不用': 'none' };
+    BPREF = { hook: sg.hook && sg.hook.value !== '直接陈述' ? sg.hook.value : null, avatar: sg.avatar ? avMap[sg.avatar.value] : null, voice: sg.voice ? (S.voices.find(v => v.name === sg.voice.value)?.id || null) : null };
+    if (BPREF.hook) { CB.mode = 'ai'; renderCopy($('#bCopy'), CB, false); }
+    if (sg.band) { const k = { '15–30 秒': '15-30', '30–60 秒': '30-60', '60 秒以上': '60-90' }[sg.band.value]; $$('#bBand button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === k)); }
+    renderBatchCfg(); go('batch'); toast('已按建议设置好，选好产品和条数后生成');
+  }
+  if (e.target.closest('#dImportBtn')) openImport();
+});
+
+// 导入平台数据表：选文件 → 对列 → 看匹配 → 确认
+let IMP = null;
+function openImport() {
+  $('#upModal').style.width = 'min(980px,96vw)';
+  $('#upModal').innerHTML = `<h3>导入平台数据表</h3><p class="hint" style="margin:0 0 8px">在抖音、快手、视频号的创作者后台，把作品数据导出成 Excel 或 CSV，传到这里。</p>
+    <label class="f">这张表是哪个账号的（可不选）</label><select id="impAcc"><option value="">不确定 / 多个账号</option>${S.accounts.map(a => `<option value="${a.id}">${esc(accName(a.id))}</option>`).join('')}</select>
+    <div class="step-foot" style="margin-top:14px"><button class="btn" id="impCancel">取消</button><button class="btn primary" id="impPick">选择数据表</button></div><input type="file" id="impFile" accept=".xlsx,.csv,.txt" class="hide"><div id="impBody"></div>`;
+  $('#upBg').classList.add('on');
+}
+$('#upModal').addEventListener('click', async e => {
+  if (e.target.closest('#impCancel')) { $('#upBg').classList.remove('on'); $('#upModal').style.width = ''; return; }
+  if (e.target.closest('#impPick')) return $('#impFile').click();
+  if (e.target.closest('#impMatch')) return impMatch();
+  if (e.target.closest('#impApply')) {
+    const assign = $$('[data-irow]').map(s => ({ row: +s.dataset.irow, jobId: s.value })).filter(x => x.jobId);
+    try { const r = await api('POST', '/api/data/apply', { token: IMP.token, map: IMP.map, accountId: $('#impAcc').value, assign }); toast(`已导入 ${r.updated} 条视频的数据`); $('#upBg').classList.remove('on'); $('#upModal').style.width = ''; await refresh(); renderData(); } catch (err) { toast(err.message, 5000); }
+  }
+});
+$('#upModal').addEventListener('change', async e => {
+  if (e.target.id === 'impFile') {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      const r = await fetch('/api/data/import?name=' + encodeURIComponent(f.name), { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      IMP = { ...j, fname: f.name };
+      const FIELDS = [['title', '作品标题/描述'], ['itemId', '作品 ID'], ['link', '作品链接'], ['publishedAt', '发布时间'], ['plays', '播放量（必须）'], ['finish', '完播率'], ['avgWatch', '平均播放时长'], ['likes', '点赞'], ['comments', '评论'], ['shares', '分享'], ['follows', '涨粉'], ['leads', '私信/线索'], ['clicks', '商品点击'], ['orders', '成交订单'], ['gmv', '成交金额']];
+      $('#impBody').innerHTML = `<div class="small" style="margin:12px 0 6px">「${esc(f.name)}」共 ${j.rowCount} 行。系统按列名猜好了每一列是什么，不对的改一下：</div>
+        <div class="grid2f" style="gap:6px 14px">${FIELDS.map(([k, n]) => `<label class="row small" style="justify-content:space-between">${n}<select data-col="${k}" style="width:200px;font-size:12px;padding:3px 6px"><option value="">（没有这一列）</option>${j.header.map((h, i) => `<option value="${i}" ${j.map[k] === i ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>`).join('')}</div>
+        <div class="step-foot" style="margin-top:12px"><span></span><button class="btn primary" id="impMatch">下一步：对上视频</button></div><div id="impRows"></div>`;
+    } catch (err) { toast(err.message, 6000); }
+  }
+});
+async function impMatch() {
+  IMP.map = {}; $$('[data-col]').forEach(s => { if (s.value !== '') IMP.map[s.dataset.col] = +s.value; });
+  if (IMP.map.plays === undefined) return toast('请指定哪一列是播放量');
+  const r = await api('POST', '/api/data/match', { token: IMP.token, map: IMP.map, accountId: $('#impAcc').value });
+  const done = S.jobs.filter(j => j.status === 'done');
+  const opts = sel => '<option value="">不导入这一行</option>' + done.map(j => `<option value="${j.id}" ${j.id === sel ? 'selected' : ''}>${esc(j.title)}（${new Date(j.createdAt).toLocaleDateString('zh-CN')}${j.account ? ' · ' + esc(accName(j.account)) : ''}）</option>`).join('');
+  const matched = r.rows.filter(x => x.match.jobId).length;
+  $('#impRows').innerHTML = `<div class="small" style="margin:12px 0 6px">自动对上了 ${matched} / ${r.rows.length} 行。对错了或没对上的，在右边选对应的视频；不是我们系统出的视频，留着「不导入」就行。</div>
+    <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px"><table class="plain"><thead><tr><th>表里的作品</th><th>播放</th><th>完播率</th><th>对应我们的哪条视频</th></tr></thead><tbody>${r.rows.map((x, i) => `<tr><td style="max-width:320px">${esc(String(x.title || x.itemId || x.link || '第 ' + (i + 1) + ' 行').slice(0, 60))}<div class="small muted">${esc(x.publishedAt || '')}</div></td><td>${x.plays ?? '—'}</td><td>${x.finish ?? '—'}</td><td><select data-irow="${i}" style="font-size:12px;padding:3px 6px;max-width:320px">${opts(x.match.jobId)}</select><div class="small muted">${esc(x.match.why)}</div></td></tr>`).join('')}</tbody></table></div>
+    <div class="step-foot" style="margin-top:12px"><span class="small muted">同一条视频导入多次，以最新的数据为准。</span><button class="btn primary" id="impApply">确认导入</button></div>`;
+}
+
+/* =========================================================
+   音色库
+   ========================================================= */
+function renderVoices() {
+  const kindName = { system: '系统音色', clone: '复刻', custom: '手动添加' }, stName = { OK: '<span class="flag g">可用</span>', DEPLOYING: '<span class="flag a">审核中</span>', UNDEPLOYED: '<span class="flag r">没通过</span>' };
+  $('#vRows').innerHTML = S.voices.map(v => `<tr><td><b>${esc(v.name)}</b>${v.id === S.config.voice ? ' <span class="flag g">默认</span>' : ''}<div class="small muted">${esc(v.voice || '')}${v.model ? ' · ' + esc(v.model) : ''}</div></td>
+    <td>${esc([v.gender && v.gender + '声', v.desc].filter(Boolean).join('，'))}</td><td>${kindName[v.kind] || ''}${v.mock ? '（模拟）' : ''}</td><td>${stName[v.status || 'OK'] || esc(v.status)}${v.error ? `<div class="small" style="color:var(--seal)">${esc(v.error)}</div>` : ''}</td>
+    <td class="nw"><button class="btn tiny" data-vplay="${v.id}">试听</button>${v.id !== S.config.voice && (v.status || 'OK') === 'OK' ? ` <button class="btn tiny" data-vdef="${v.id}">设为默认</button>` : ''}${v.kind !== 'system' ? ` <button class="btn tiny" data-vren="${v.id}">改名</button> <button class="btn tiny" data-vdel="${v.id}">删除</button>` : ''}</td></tr>`).join('');
+  if (S.voices.some(v => v.status === 'DEPLOYING')) { clearTimeout(renderVoices._t); renderVoices._t = setTimeout(refresh, 4000); }
+}
+$('#vRows').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  try {
+    if (b.dataset.vplay) { b.disabled = true; const r = await api('POST', '/api/voices/preview', { id: b.dataset.vplay, text: $('#vText').value }); if (r.note) toast(r.note); const a = $('#vAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); b.disabled = false; return; }
+    if (b.dataset.vdef) { await api('POST', '/api/config', { voice: b.dataset.vdef }); toast('已设为默认音色'); }
+    if (b.dataset.vren) { const n = prompt('新的名字：', voiceById(b.dataset.vren)?.name || ''); if (!n) return; await api('POST', '/api/voices/update', { id: b.dataset.vren, name: n }); }
+    if (b.dataset.vdel) { if (!confirm('删除这个音色？用它配过音的成片不受影响。复刻的音色会同时从百炼删除。')) return; await api('DELETE', '/api/voices?id=' + encodeURIComponent(b.dataset.vdel)); toast('已删除'); }
+    refresh();
+  } catch (err) { toast(err.message, 5000); b.disabled = false; }
+});
+$('#vDefault').onchange = async () => { await api('POST', '/api/config', { voice: $('#vDefault').value }); toast('已设为默认音色'); refresh(); };
+async function uploadClone(blob, fname) {
+  if (!$('#cConsent').checked) return toast('请先勾选：这是本人的声音或已拿到书面授权');
+  $('#cMsg').textContent = '正在上传、复刻…';
+  const q = new URLSearchParams({ name: $('#cName').value || '我的声音', gender: $('#cGender').value, desc: $('#cDesc').value, consent: '1', file: fname });
+  try { const r = await fetch('/api/voices/clone?' + q, { method: 'PUT', body: blob }); const j = await r.json(); if (!r.ok) throw new Error(j.error); $('#cMsg').textContent = '已提交，审核通过后（一般几十秒）就能用'; refresh(); }
+  catch (err) { $('#cMsg').textContent = err.message; }
+}
+$('#cUpload').onclick = () => $('#cFile').click();
+$('#cFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadClone(f, f.name); };
+let REC = null;
+$('#cRec').onclick = async () => {
+  if (REC) { REC.stop(); return; }
+  if (!$('#cConsent').checked) return toast('请先勾选：这是本人的声音或已拿到书面授权');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [], mr = new MediaRecorder(stream); REC = mr;
+    let left = 20; $('#cRec').textContent = `停止（还剩 ${left} 秒）`;
+    const t = setInterval(() => { left--; $('#cRec').textContent = `停止（还剩 ${left} 秒）`; if (left <= 0) mr.stop(); }, 1000);
+    mr.ondataavailable = e => chunks.push(e.data);
+    mr.onstop = () => { clearInterval(t); stream.getTracks().forEach(x => x.stop()); REC = null; $('#cRec').textContent = '开始录音'; const type = mr.mimeType || 'audio/webm'; uploadClone(new Blob(chunks, { type }), type.includes('mp4') ? 'rec.m4a' : 'rec.webm'); };
+    mr.start();
+  } catch (err) { toast('打不开麦克风：' + err.message + '。可以先用手机录好，再点「上传录音文件」', 6000); }
+};
+$('#aAdd').onclick = async () => { try { await api('POST', '/api/voices/add', { model: $('#aModel').value, voice: $('#aVoice').value, name: $('#aName').value }); toast('已添加'); ['aModel', 'aVoice', 'aName'].forEach(i => $('#' + i).value = ''); refresh(); } catch (e) { toast(e.message, 5000); } };
+
+/* =========================================================
+   数字人形象
+   ========================================================= */
+function renderPeople() {
+  $('#pGrid').innerHTML = S.presenters.map(p => `<div class="mcard"><div class="pic" style="background-image:url('/avatar/${encodeURIComponent(p.thumb)}')"></div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div>${esc(p.note || '')}</div><div class="small muted">授权确认于 ${new Date(p.consent.at).toLocaleDateString('zh-CN')}</div>${p.wasLandscape ? '<div style="color:var(--amber)">原图是横的，已裁成竖屏，看一下人物是否完整</div>' : ''}<div class="row" style="margin-top:6px"><button class="btn tiny" data-pren="${p.id}">改名</button><button class="btn tiny" data-pdel="${p.id}">删除</button></div></div></div>`).join('') || '<div class="empty" style="grid-column:1/-1">还没有数字人形象。在下面上传一张正面半身照。</div>';
+}
+$('#pGrid').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pren) { const n = prompt('新的名字：'); if (n) await api('POST', '/api/presenters/update', { id: b.dataset.pren, name: n }); }
+  if (b.dataset.pdel) { if (!confirm('删除这个形象？还在生成中的数字人视频会失败。')) return; await api('DELETE', '/api/presenters?id=' + b.dataset.pdel); }
+  refresh();
+});
+$('#prUpload').onclick = () => { if (!$('#prConsent').checked) return toast('请先勾选：已拿到照片本人的书面授权'); $('#prFile').click(); };
+$('#prFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  $('#prMsg').textContent = ' 上传中…';
+  const q = new URLSearchParams({ name: $('#prName').value || '数字人', note: $('#prNote').value, consent: '1', file: f.name });
+  try { const r = await fetch('/api/presenters?' + q, { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); $('#prMsg').textContent = ' 已添加'; $('#prName').value = ''; $('#prNote').value = ''; refresh(); }
+  catch (err) { $('#prMsg').textContent = ' ' + err.message; }
+};

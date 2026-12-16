@@ -12,21 +12,24 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small>v2.3 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small>v2.4 · 本机运行</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <button data-page="batch" aria-current="page">批量生产</button>
       <button data-page="studio">单条精做</button>
       <button data-page="videos">成片 <span class="count" id="nVideos"></span></button>
+      <button data-page="data">数据复盘 <span class="count" id="nPend"></span></button>
       <button data-page="library">文案库 <span class="count" id="nLib"></span></button>
       <div class="nav-sep"></div>
       <button data-page="products">产品与事实</button>
       <button data-page="assets">素材库 <span class="count" id="nAssets"></span></button>
+      <button data-page="voices">音色库</button>
+      <button data-page="people">数字人形象</button>
       <button data-page="accounts">发布账号</button>
       <div class="nav-sep"></div>
       <button data-page="settings">设置</button>
     </nav>
-    <div class="rail-foot"><b>还没做的</b>数字人（v2.4）、数据复盘（v2.5）</div>
+    <div class="rail-foot"><b>发布</b>出片后由运营在各平台手动发布，在「成片」里登记一下，数据回来就能对上。</div>
   </aside>
 
   <main>
@@ -51,12 +54,18 @@
           <div class="q">每条之间怎么拉开差异<small>平台会压制画面雷同的视频，只换文案不够</small></div>
           <div class="checks-col">
             <label><input type="checkbox" checked disabled><span>画面各不相同（按分类轮换镜头，同一账号 7 天内尽量不用同一个镜头）</span></label>
-            <label><input type="checkbox" id="bVoiceMix"><span>轮换配音音色（芊悦、晨煦、苏瑶）</span></label>
           </div>
-          <div style="margin-top:10px"><label class="field" style="margin:0"><span>配音音色（不轮换时）</span><select id="bVoice"></select></label></div>
+          <div class="q" style="margin-top:12px">配音音色<small>选几个就轮换着用，在「音色库」里管理</small></div>
+          <div class="learn" id="bVoices" style="margin:0"></div>
+        </div>
+        <div class="wide2">
+          <div class="q">数字人出镜<small>数字人按秒计费、生成一段要 5–10 分钟</small></div>
+          <div class="seg-group" id="bAvatar"><button data-v="none" aria-pressed="true">不用</button><button data-v="ends">开头和结尾</button><button data-v="full">全程</button><button data-v="mix">混着用</button></div>
+          <div id="bPresenterWrap" class="hide" style="margin-top:10px"><label class="field" style="margin:0"><span>用哪个形象</span><select id="bPresenter"></select></label></div>
         </div>
         <div class="wide2"><div class="q">文案从哪来</div><div class="small muted">在下面选。企业自己的文案贴几篇就出几条；仿写和 AI 写按左边选的条数出。</div></div>
       </div>
+      <div id="bPref" style="margin-top:16px"></div>
       <div id="bCopy" style="margin-top:16px"></div>
       <div class="step-foot"><span class="small muted" id="bEst"></span><button class="btn primary" id="bGen">生成这一批</button></div>
       <div class="banner hide" id="bGap" style="margin-top:14px"></div>
@@ -68,7 +77,7 @@
       <div class="stepper" id="stepper">
         <button data-step="1"><span class="n">1</span><span class="lbl"><b>文案</b><small>定方向、写文案、查风险</small></span></button>
         <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>每句话配什么画面</small></span></button>
-        <button data-step="3"><span class="n">3</span><span class="lbl"><b>声音</b><small>配音音色、试听</small></span></button>
+        <button data-step="3"><span class="n">3</span><span class="lbl"><b>声音与形象</b><small>配音音色、数字人出镜</small></span></button>
         <button data-step="4"><span class="n">4</span><span class="lbl"><b>生成与预览</b><small>确认后出片</small></span></button>
       </div>
       <div class="step active" id="step1">
@@ -98,10 +107,17 @@
         <div class="step-foot"><button class="btn" data-back="1">上一步</button><button class="btn primary" id="toStep3">下一步：声音</button></div>
       </div>
       <div class="step" id="step3">
-        <div class="panel" style="max-width:640px"><h3>配音</h3><p class="hint">数字人口播会在后面的版本加上。</p>
-          <label class="field"><span>音色</span><select id="sVoice"></select></label>
-          <button class="btn" id="sListen">试听第一句</button> <span class="small muted" id="sListenMsg"></span>
-          <audio id="sAudio" controls class="hide" style="display:block;margin-top:10px"></audio>
+        <div class="two">
+          <div class="panel"><h3>配音</h3><p class="hint">音色在「音色库」里管理，也可以复刻自己的声音。</p>
+            <label class="field"><span>音色</span><select id="sVoice"></select></label>
+            <button class="btn" id="sListen">试听第一句</button> <span class="small muted" id="sListenMsg"></span>
+            <audio id="sAudio" controls class="hide" style="display:block;margin-top:10px"></audio>
+          </div>
+          <div class="panel"><h3>数字人出镜</h3><p class="hint">数字人只能讲解、介绍产品，不能以兽医、专家身份推荐。</p>
+            <div class="seg-group" id="sAvatar"><button data-v="none" aria-pressed="true">不用</button><button data-v="ends">开头和结尾</button><button data-v="full">全程</button></div>
+            <label class="field" style="margin-top:12px"><span>用哪个形象</span><select id="sPresenter"></select></label>
+            <div class="small muted" id="sAvatarNote"></div>
+          </div>
         </div>
         <div class="step-foot"><button class="btn" data-back="2">上一步</button><button class="btn primary" id="toStep4">下一步：生成</button></div>
       </div>
@@ -121,6 +137,66 @@
       <div id="reviewBox"></div>
       <div class="row" style="margin-bottom:14px"><select id="vAccount" style="width:auto"></select><span class="small muted" id="vCount"></span></div>
       <div class="vgrid" id="vGrid"></div>
+    </section>
+
+    <!-- ============ 数据复盘 ============ -->
+    <section class="page" id="page-data">
+      <div id="dPending"></div>
+      <div class="spread" style="margin-bottom:14px"><div class="row"><div class="seg-group" id="dNature"><button data-v="all" aria-pressed="true">全部</button><button data-v="kepu">科普</button><button data-v="yinliu">引流</button><button data-v="daihuo">带货</button></div>
+        <label class="row small">看哪个指标 <select id="dMetric" style="width:auto"></select></label></div>
+        <button class="btn primary" id="dImportBtn">导入平台数据表</button></div>
+      <div class="kpis" id="dKpis" style="margin-top:0"></div>
+      <div id="dMain"></div>
+    </section>
+
+    <!-- ============ 音色库 ============ -->
+    <section class="page" id="page-voices">
+      <div class="panel" style="margin-bottom:16px">
+        <div class="grid2f"><label class="field" style="margin:0"><span>默认音色（新建视频时默认用这个）</span><select id="vDefault"></select></label>
+          <label class="field" style="margin:0"><span>试听用的文字</span><input type="text" id="vText" value="养鸡的朋友注意了，这几天降温，有三件事今天就要做。"></label></div>
+      </div>
+      <table class="plain"><thead><tr><th>音色</th><th>适合</th><th>来源</th><th>状态</th><th></th></tr></thead><tbody id="vRows"></tbody></table>
+      <audio id="vAudio" controls class="hide" style="margin-top:10px"></audio>
+      <div class="two" style="margin-top:16px">
+        <div class="panel"><h3>复刻自己的声音</h3>
+          <p class="hint">录一段 10–20 秒的普通话，安静的房间、自然的语速、不要背景音乐。复刻好的声音可以给所有视频配音。创建音色不收费，配音按字数收费。</p>
+          <div class="grid2f"><label class="field" style="margin:0"><span>名字</span><input type="text" id="cName" placeholder="例如：张经理"></label>
+            <label class="field" style="margin:0"><span>性别</span><select id="cGender"><option>男</option><option>女</option></select></label></div>
+          <label class="field" style="margin-top:10px"><span>适合什么（可不填）</span><input type="text" id="cDesc" placeholder="例如：沉稳、像老技术员"></label>
+          <div class="banner" style="margin:10px 0">可以照着读这段：「各位养殖户朋友大家好，最近天气忽冷忽热，鸡舍的温度一定要盯紧。早上进舍先看饮水，再看精神，有问题早发现早处理。今天跟大家聊聊换季管理的几个要点。」</div>
+          <label class="row small" style="margin-bottom:10px"><input type="checkbox" id="cConsent" style="width:auto">这是我本人的声音，或者已经拿到本人的书面授权</label>
+          <div class="row"><button class="btn primary" id="cRec">开始录音</button><button class="btn" id="cUpload">上传录音文件</button><span class="small muted" id="cMsg"></span></div>
+          <input type="file" id="cFile" accept="audio/*,video/*" class="hide">
+        </div>
+        <div class="panel"><h3>添加其它系统音色</h3>
+          <p class="hint">百炼还有很多系统音色（比如 qwen-audio、CosyVoice 系列）。在百炼控制台的音色列表里找到模型名和音色名，填在这里就能用。</p>
+          <label class="field"><span>模型</span><input type="text" id="aModel" placeholder="例如：qwen-audio-3.1-tts-flash"></label>
+          <label class="field"><span>音色名</span><input type="text" id="aVoice" placeholder="例如：longanhuan_v3.1"></label>
+          <label class="field"><span>显示名字</span><input type="text" id="aName" placeholder="例如：龙安欢"></label>
+          <button class="btn" id="aAdd">添加</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 数字人形象 ============ -->
+    <section class="page" id="page-people">
+      <div class="mgrid" id="pGrid" style="margin-bottom:16px"></div>
+      <div class="two">
+        <div class="panel"><h3>添加形象</h3>
+          <p class="hint">上传一张正面半身照：人物居中、光线均匀、表情自然、嘴巴没有遮挡，最好竖着拍。系统会裁成竖屏 9:16。</p>
+          <label class="field"><span>名字</span><input type="text" id="prName" placeholder="例如：小王（技术服务）"></label>
+          <label class="field"><span>备注（可不填）</span><input type="text" id="prNote" placeholder="例如：适合讲养殖知识"></label>
+          <label class="row small" style="margin-bottom:10px"><input type="checkbox" id="prConsent" style="width:auto">已拿到照片本人同意做数字人的书面授权</label>
+          <button class="btn primary" id="prUpload">选择照片</button><span class="small muted" id="prMsg"></span>
+          <input type="file" id="prFile" accept="image/*" class="hide">
+        </div>
+        <div class="panel"><h3>使用规则</h3><ul class="small" style="padding-left:18px;margin:0;line-height:1.9">
+          <li>每个形象都要有本人的书面授权，授权书请企业自己留存。</li>
+          <li>数字人可以讲解养殖知识、介绍产品，不能以兽医、专家、技术员的身份推荐、证明产品效果，也不要穿白大褂。</li>
+          <li>成片会带「AI 生成」标识。</li>
+          <li>数字人按生成的秒数计费（480P 约 0.5 元/秒，以百炼账单为准）。同样的形象说同样的话，生成过一次就会复用，不重复收费。</li>
+          <li>每段最长 18 秒，长口播会分几段生成，每段要 5–10 分钟，同一时间只生成 1 段。</li></ul></div>
+      </div>
     </section>
 
     <!-- ============ 文案库 ============ -->
@@ -190,6 +266,13 @@
           <label class="field" style="margin:0"><span>生成视频的模型</span><input type="text" id="setI2v"></label>
           <label class="field" style="margin:0"><span>首帧单价（元/张）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
           <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPScene"></label>
+        </div></div>
+      <div class="panel" style="margin-bottom:16px"><h3>数字人与声音复刻</h3>
+        <div class="grid2f">
+          <label class="field" style="margin:0"><span>数字人模型</span><input type="text" id="setAvModel"></label>
+          <label class="field" style="margin:0"><span>数字人清晰度</span><select id="setAvRes"><option value="480P">480P（便宜）</option><option value="720P">720P</option></select></label>
+          <label class="field" style="margin:0"><span>数字人单价（元/秒，只用来估算）</span><input type="number" step="0.01" min="0" id="setPAvatar"></label>
+          <label class="field" style="margin:0"><span>复刻声音用的配音模型</span><input type="text" id="setClone"></label>
         </div>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>出片审看</h3><p class="hint">批量出片后，哪些要有人看一遍再发。</p>

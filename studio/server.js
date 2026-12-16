@@ -3,7 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, MEDIA, OUTPUTS, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
+import { ROOT, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
 import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
 import { renderJob, probeMaterial, clipThumb } from './lib/render.js';
@@ -12,8 +12,12 @@ import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
 import * as plan from './lib/plan.js';
 import * as scene from './lib/scene.js';
+import * as avatar from './lib/avatar.js';
+import * as review from './lib/review.js';
+import { parseTable } from './lib/table.js';
+import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.3.0';
+export const VERSION = '2.4.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -33,6 +37,13 @@ config.review = config.review || { mode: 'sample', n: 2 };
 // AI 场景的单价只用来估算花费，以百炼账单为准，可在设置里改
 config.prices = { frame: 0.2, scenePerSec: 0.15, ...(config.prices || {}) };
 let scenes = load('scenes', []);
+config.prices.avatarPerSec = config.prices.avatarPerSec ?? 0.5; // 万相数字人 480P 参考价，以百炼账单为准
+config.voice = normId(config.voice || 'Cherry');
+let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
+let presenters = load('presenters', []); // 数字人形象
+const voiceEntry = id => findVoice(voices.filter(v => v.status === 'OK'), id, config.voice);
+const voiceName = id => { const v = findVoice(voices, id, config.voice); return v ? v.name : ''; };
+const presenterById = id => presenters.find(p => p.id === id) || null;
 let products = load('products', DEFAULT_PRODUCTS);
 let materials = load('materials', []);
 // 老版本的素材没有分类：产品素材归「产品」，其余先归「养殖场景」，可以在素材库里改
@@ -46,7 +57,8 @@ let accounts = load('accounts', [
 let library = load('library', []); // 手动存进文案库的文案；出过片的文案自动算进文案库
 const PLATS = { douyin: '抖音', kuaishou: '快手', shipinhao: '视频号' };
 const cartable = (p, plat) => !p || !p.carts || p.carts[plat] !== false;
-jobs.forEach(j => { if (j.status === 'running' || j.status === 'queued') { j.status = 'failed'; j.error = '程序重启，任务中断了，请重新生成'; } });
+jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error = '程序重启，任务中断了，请重新生成'; } });
+// 排队和等数字人的任务，重启后接着做
 save('jobs', jobs);
 
 const publicConfig = () => ({ ...config, apiKey: config.apiKey ? '已填写（' + config.apiKey.slice(0, 5) + '…' + config.apiKey.slice(-4) + '）' : '', hasKey: !!config.apiKey });
@@ -69,6 +81,7 @@ function sendFile(req, res, file, download) {
   res.writeHead(200, { ...headers, 'Content-Length': size });
   fs.createReadStream(file).pipe(res);
 }
+const IMPORTS = new Map(); // 导入中的数据表，一小时后丢掉
 const safeJoin = (base, rel) => { const p = path.join(base, decodeURIComponent(rel)); return p.startsWith(base) ? p : null; };
 const productById = id => products.find(p => p.id === id) || null;
 
@@ -141,7 +154,10 @@ async function pump() {
   if (!job) return;
   busy = true; job.status = 'running'; job.startedAt = Date.now(); save('jobs', jobs);
   try {
-    const r = await renderJob(config, job, { product: productById(job.productId), materials }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
+    const pr = presenterById(job.presenterId);
+    if (job.avatarMode && job.avatarMode !== 'none' && !pr) throw new Error('这条视频要用的数字人形象已经被删除了');
+    const r = await renderJob(config, job, { product: productById(job.productId), materials, voice: voiceEntry(job.voice), presenter: pr && { ...pr, imageAbs: path.join(AVATAR_DIR, pr.image) } }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
+    if (r.waiting) { Object.assign(job, { status: 'avatar', step: '数字人生成中', progress: 45 }); save('jobs', jobs); busy = false; pollAvatars(); return pump(); }
     Object.assign(job, r, { status: 'done', finishedAt: Date.now() });
   } catch (e) {
     job.status = 'failed'; job.error = e.message; console.error(e);
@@ -155,10 +171,12 @@ function createJob(body) {
   const product = productById(body.productId);
   const segments = segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null, start: Number(s.start) || 0 }));
   if (body.segments.some(s => s.materialId && !materials.some(m => m.id === s.materialId && m.status === 'ok'))) throw new Error('有的画面素材已经被删除或停用了，请重新配画面');
+  if (body.avatarMode && body.avatarMode !== 'none' && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象');
   const paragraphs = body.paragraphs?.length ? body.paragraphs : segments.map(s => ({ role: s.role, text: s.text }));
   const script = segments.map(s => s.text).join('');
   const job = { id: newId('j'), title: String(body.title || segs[0].text.slice(0, 14)), productId: body.productId || null, nature: body.nature || 'daihuo',
-    account: body.account || null, batchId: body.batchId || null, voice: body.voice || config.voice, segments, paragraphs, script,
+    account: body.account || null, batchId: body.batchId || null, voice: normId(body.voice || config.voice), segments, paragraphs, script,
+    mode: body.mode || null, avatarMode: body.avatarMode && body.avatarMode !== 'none' ? body.avatarMode : 'none', presenterId: body.presenterId || null,
     shotSet: plan.shotSetOf(segments, materials), status: 'queued', progress: 0, step: '排队中', createdAt: Date.now(), mock: !config.apiKey,
     checks: check(script, product, body.nature).filter(c => c.level !== 'ok').map(c => c.title), confirmedRisk: body.confirmedRisk || null,
     review: body.review || config.review.mode === 'all' ? 'pending' : null };
@@ -216,6 +234,54 @@ function aiSpend() {
   return Math.round(scenes.filter(x => x.createdAt >= start.getTime()).reduce((a, x) => a + (x.cost || 0), 0) * 100) / 100;
 }
 
+// ---------- 数字人：后台每 15 秒推进一次，同时只跑 1 段（接口并发有限） ----------
+let avBusy = false;
+async function pollAvatars() {
+  if (avBusy) return; avBusy = true;
+  try {
+    for (const job of jobs.filter(j => j.status === 'avatar')) {
+      const pr = presenterById(job.presenterId);
+      if (!pr) { Object.assign(job, { status: 'failed', error: '数字人形象已经被删除' }); continue; }
+      const dir = path.join(JOBS_DIR, job.id);
+      try {
+        for (const p of job.avatar.pieces) {
+          const out = path.join(AVATAR_DIR, p.key + '.mp4');
+          if (p.status !== 'done' && fs.existsSync(out)) { p.status = 'done'; p.cached = true; continue; } // 同样的形象 + 同样的配音生成过，直接用
+          if (p.status === 'running') {
+            const r = await avatar.check(config, { ...p, imageAbs: path.join(AVATAR_DIR, pr.image), audioAbs: path.join(dir, p.audio) }, out);
+            if (r.status === 'SUCCEEDED') p.status = 'done';
+            else if (r.error) throw new Error('数字人生成失败：' + r.error);
+            else if (Date.now() - p.submittedAt > 23 * 3600000) throw new Error('数字人超过 23 小时没生成好');
+          }
+        }
+        const running = jobs.some(j => j.status === 'avatar' && j.avatar.pieces.some(p => p.status === 'running'));
+        const next = job.avatar.pieces.find(p => p.status === 'new');
+        if (next && !running) {
+          const r = await avatar.submit(config, { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio), resolution: config.avatarResolution || '480P' });
+          Object.assign(next, { status: 'running', taskId: r.taskId, submittedAt: Date.now() });
+          if (!r.mock) job.avatarCost = (job.avatarCost || 0) + next.dur * config.prices.avatarPerSec;
+        }
+        const done = job.avatar.pieces.filter(p => p.status === 'done').length;
+        job.step = `数字人生成中（${done}/${job.avatar.pieces.length} 段，每段约 5–10 分钟）`;
+        if (done === job.avatar.pieces.length) Object.assign(job, { status: 'queued', step: '数字人好了，排队合成' });
+      } catch (e) { Object.assign(job, { status: 'failed', error: e.message }); }
+    }
+    save('jobs', jobs);
+  } finally { avBusy = false; }
+  pump();
+}
+setInterval(() => { if (jobs.some(j => j.status === 'avatar')) pollAvatars(); }, config.apiKey ? 15000 : 4000);
+
+// 复刻音色要审核，创建后每 5 秒查一次状态，直到可用或失败
+async function pollVoices() {
+  for (const v of voices.filter(x => x.kind === 'clone' && x.status === 'DEPLOYING')) {
+    try { v.status = v.mock ? (Date.now() - v.createdAt > 3000 ? 'OK' : 'DEPLOYING') : await cloneStatus(config, v.voice); } catch (e) { v.error = e.message; }
+    if (Date.now() - v.createdAt > 10 * 60000 && v.status === 'DEPLOYING') { v.status = 'UNDEPLOYED'; v.error = '10 分钟还没审核完，请稍后在百炼控制台查看'; }
+  }
+  save('voices', voices);
+}
+setInterval(() => { if (voices.some(x => x.status === 'DEPLOYING')) pollVoices(); }, 5000);
+
 // 素材缺口：最近 14 天每个小类用了多少次 vs. 有几段
 function gaps() {
   const since = Date.now() - 14 * 86400000, used = {};
@@ -231,11 +297,12 @@ function gaps() {
 
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
-    for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
-    if (body.prices) next.prices = { frame: Math.max(0, Number(body.prices.frame) || 0), scenePerSec: Math.max(0, Number(body.prices.scenePerSec) || 0) };
+    for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
+    if (body.voice) next.voice = normId(body.voice);
+    if (body.prices) next.prices = { frame: Math.max(0, Number(body.prices.frame) || 0), scenePerSec: Math.max(0, Number(body.prices.scenePerSec) || 0), avatarPerSec: Math.max(0, Number(body.prices.avatarPerSec ?? next.prices.avatarPerSec) || 0) };
     if (body.map) next.map = { ...next.map, ...body.map };
     if (body.review) next.review = { mode: ['all', 'sample', 'none'].includes(body.review.mode) ? body.review.mode : 'sample', n: Math.max(1, Number(body.review.n) || 2) };
     if (typeof body.apiKey === 'string' && body.apiKey.trim() && !body.apiKey.startsWith('已填写')) next.apiKey = body.apiKey.trim();
@@ -246,7 +313,7 @@ const routes = {
   'POST /api/test/tts': async body => {
     if (!config.apiKey) throw new Error('还没有填写 API Key');
     const f = path.join(MEDIA, `_试听_${Date.now()}.wav`);
-    await ai.tts(config, body.text || '你好，这是配音试听。', body.voice || config.voice, f);
+    await ai.tts(config, body.text || '你好，这是配音试听。', voiceEntry(body.voice || config.voice), f);
     return { url: '/media/' + encodeURIComponent(path.basename(f)) };
   },
   'POST /api/test/ffmpeg': async () => {
@@ -381,6 +448,88 @@ const routes = {
     if (sc && sc.status !== 'video' && sc.status !== 'done') { if (sc.frame) { try { fs.unlinkSync(path.join(MEDIA, sc.frame)); } catch {} } sc.status = 'discarded'; save('scenes', scenes); }
     return { ok: true };
   },
+  // ---------- 音色库 ----------
+  'POST /api/voices/add': async body => {
+    const model = String(body.model || '').trim(), voice = String(body.voice || '').trim();
+    if (!model || !voice) throw new Error('模型和音色名都要填');
+    const v = { id: `sys:${model}:${voice}`, kind: 'custom', engine: model.startsWith('qwen3-tts') ? 'qwen3' : 'speech', model, voice, name: String(body.name || voice).trim(), gender: body.gender || '', desc: String(body.desc || '').trim(), status: 'OK', createdAt: Date.now() };
+    if ([...SYSTEM_VOICES, ...voices].some(x => x.id === v.id)) throw new Error('这个音色已经在音色库里了');
+    voices.push(v); save('voices', voices); return v;
+  },
+  'POST /api/voices/update': async body => {
+    const v = voices.find(x => x.id === body.id); if (!v) throw new Error('系统音色不能改名，可以在「设置」里选默认音色');
+    for (const k of ['name', 'desc', 'gender']) if (body[k] !== undefined) v[k] = String(body[k]).trim();
+    save('voices', voices); return v;
+  },
+  'DELETE /api/voices': async (body, q) => {
+    const v = voices.find(x => x.id === q.get('id')); if (!v) throw new Error('系统音色不能删除');
+    if (v.kind === 'clone' && !v.mock && config.apiKey) { try { await cloneDelete(config, v.voice); } catch (e) { console.error(e); } }
+    if (v.sample) { try { fs.unlinkSync(path.join(VOICE_DIR, v.sample)); } catch {} }
+    voices = voices.filter(x => x !== v); if (config.voice === v.id) { config.voice = SYSTEM_VOICES[0].id; save('config', config); }
+    save('voices', voices); return { ok: true };
+  },
+  'POST /api/voices/preview': async body => {
+    const v = findVoice(voices, body.id);
+    if (v.kind === 'clone' && v.status !== 'OK') throw new Error('这个音色还在审核，好了才能试听');
+    if (!config.apiKey) { if (v.sample) return { url: '/voice/' + encodeURIComponent(v.sample), note: '模拟模式：播放的是你上传的原声' }; throw new Error('模拟模式下不能试听，填写 Key 后可用'); }
+    const text = String(body.text || '养鸡的朋友注意了，这几天降温，有三件事今天就要做。').slice(0, 200);
+    const f = `prev_${v.id.replace(/[^\w]/g, '_')}_${Buffer.from(text).toString('base64url').slice(0, 24)}.wav`, abs = path.join(VOICE_DIR, f);
+    if (!fs.existsSync(abs)) await synth(config, v, text, abs);
+    return { url: '/voice/' + encodeURIComponent(f) };
+  },
+  // ---------- 数字人形象 ----------
+  'POST /api/presenters/update': async body => { const p = presenterById(body.id); if (!p) throw new Error('形象不存在'); for (const k of ['name', 'note']) if (body[k] !== undefined) p[k] = String(body[k]).trim(); save('presenters', presenters); return p; },
+  'DELETE /api/presenters': async (body, q) => { const p = presenterById(q.get('id')); if (p) { for (const f of [p.image, p.thumb]) { try { fs.unlinkSync(path.join(AVATAR_DIR, f)); } catch {} } } presenters = presenters.filter(x => x !== p); save('presenters', presenters); return { ok: true }; },
+  // ---------- 发布登记、数据回流 ----------
+  'POST /api/publish': async body => {
+    const j = jobs.find(x => x.id === body.id); if (!j) throw new Error('视频不存在');
+    j.publish = body.clear ? null : { account: body.account || j.account, link: String(body.link || '').trim(), itemId: String(body.itemId || '').trim(), at: body.at ? new Date(body.at).getTime() : Date.now() };
+    if (body.account) j.account = body.account;
+    save('jobs', jobs); return j;
+  },
+  'POST /api/metrics': async body => {
+    const j = jobs.find(x => x.id === body.id); if (!j) throw new Error('视频不存在');
+    const m = {}; for (const f of review.FIELDS) if (!['title', 'itemId', 'link', 'publishedAt'].includes(f.key) && body.metrics?.[f.key] !== undefined && body.metrics[f.key] !== '') m[f.key] = Number(body.metrics[f.key]);
+    if (!Number.isFinite(m.plays)) throw new Error('至少要填播放量');
+    j.metrics = { ...m, updatedAt: Date.now(), source: 'manual' }; save('jobs', jobs); return j;
+  },
+  'POST /api/data/match': async body => {
+    const imp = IMPORTS.get(body.token); if (!imp) throw new Error('数据表已过期，请重新导入');
+    const rows = imp.rows.slice(1).map(r => review.rowToMetrics(r, body.map || {}));
+    const matches = review.matchRows(rows, jobs, body.accountId || null);
+    return { rows: rows.map((r, i) => ({ ...r, match: matches[i] })) };
+  },
+  'POST /api/data/apply': async body => {
+    const imp = IMPORTS.get(body.token); if (!imp) throw new Error('数据表已过期，请重新导入');
+    let n = 0;
+    for (const a of body.assign || []) {
+      const j = jobs.find(x => x.id === a.jobId); if (!j) continue;
+      const m = review.rowToMetrics(imp.rows[a.row + 1], body.map || {});
+      if (!Number.isFinite(m.plays)) continue;
+      const { title, itemId, link, publishedAt, ...metrics } = m;
+      j.metricsHistory = [...(j.metricsHistory || []), ...(j.metrics ? [j.metrics] : [])].slice(-10);
+      j.metrics = { ...metrics, updatedAt: Date.now(), source: 'import', file: imp.name };
+      if (!j.publish) j.publish = { account: body.accountId || j.account, link: link || '', itemId: itemId || '', at: Date.parse(String(publishedAt).replace(/[年月]/g, '-').replace('日', '')) || j.createdAt };
+      n++;
+    }
+    save('jobs', jobs); return { updated: n };
+  },
+  'GET /api/review': async (body, q) => {
+    const nature = q.get('nature') || 'all';
+    const list = jobs.filter(j => j.status === 'done' && j.metrics && (nature === 'all' || j.nature === nature))
+      .map(j => ({ id: j.id, title: j.title, head: j.paragraphs?.[0]?.text || j.script.slice(0, 30), nature: j.nature, account: j.account, output: j.output, script: j.script, duration: j.duration, metrics: j.metrics, features: review.featuresOf(j, { materials, accounts, voiceName }) }));
+    const avail = Object.keys(review.METRICS).filter(k => list.filter(v => { const x = review.METRICS[k].get(v.metrics); return x !== null && x !== undefined && Number.isFinite(x); }).length >= Math.min(3, list.length || 1));
+    const metric = avail.includes(q.get('metric')) ? q.get('metric') : (avail.includes('finish') ? 'finish' : avail[0] || 'plays');
+    const M = review.METRICS[metric];
+    const ranked = list.filter(v => Number.isFinite(M.get(v.metrics))).sort((a, b) => M.get(b.metrics) - M.get(a.metrics));
+    const stats = list.length ? review.groupStats(list, metric) : [];
+    const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    return { metric, metrics: avail.map(k => ({ key: k, name: review.METRICS[k].name })), count: list.length,
+      kpis: { plays: list.reduce((a, v) => a + (v.metrics.plays || 0), 0), avg: avg(ranked.map(v => M.get(v.metrics))), finish: avg(list.map(v => v.metrics.finish).filter(Number.isFinite)) },
+      top: ranked.slice(0, 5).map(v => ({ ...v, value: M.get(v.metrics) })), bottom: ranked.slice(Math.max(5, ranked.length - 5)).reverse().map(v => ({ ...v, value: M.get(v.metrics) })), // 视频少于 10 条时，最差的不和最好的重复
+      stats: stats.map(f => ({ ...f, groups: f.groups.map(g => ({ ...g, ids: g.ids.slice(0, 5) })) })), suggest: review.suggest(stats),
+      pending: jobs.filter(j => j.status === 'done' && !j.metrics).map(j => ({ id: j.id, title: j.title, account: j.account, publish: j.publish, finishedAt: j.finishedAt, output: j.output })) };
+  },
   'POST /api/review': async body => {
     const j = jobs.find(x => x.id === body.id); if (!j) throw new Error('视频不存在');
     j.review = body.result === 'returned' ? 'returned' : 'passed'; j.reviewNote = String(body.note || ''); j.reviewedAt = Date.now();
@@ -408,7 +557,7 @@ const routes = {
     const batchId = newId('b');
     const rv = config.review, order = items.map((_, k) => k).sort(() => Math.random() - 0.5);
     const toReview = new Set(rv.mode === 'all' ? order : rv.mode === 'sample' ? order.slice(0, rv.n) : []);
-    const created = items.map((it, k) => createJob({ ...it, review: toReview.has(k), confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, productId: body.productId, nature: body.nature, batchId }));
+    const created = items.map((it, k) => createJob({ ...it, review: toReview.has(k), confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
     return { batchId, count: created.length };
   },
   'POST /api/batch': async body => {
@@ -423,12 +572,18 @@ const routes = {
     const own = body.mode === 'own';
     // AI 写的多写几条，挑和文案库最不像的；企业自己的文案一篇一条，不挑
     const extra = own ? 0 : Math.min(5, Math.ceil(count * 0.4));
-    const cands = await getVersions(body, { count: count + extra, avoid, seed: jobs.length + library.length });
+    let cands;
+    if (!own && body.mode !== 'ref' && body.pref?.hook) {
+      const nf = Math.round(count * 0.6);
+      const others = ['提问', '提醒', '反常识', '场景代入', '列数字', '讲故事'].filter(h => h !== body.pref.hook);
+      const [a, b] = await Promise.all([getVersions({ ...body, hooks: [body.pref.hook] }, { count: nf + 1, avoid, seed: jobs.length }), getVersions({ ...body, hooks: others }, { count: count - nf + extra, avoid, seed: jobs.length + 7 })]);
+      cands = [...a.slice(0, nf), ...b];
+    } else cands = await getVersions(body, { count: count + extra, avoid, seed: jobs.length + library.length });
     const want = own ? cands.length : count;
     const heads = new Set(pool.map(x => x.head));
     const scored = cands.map(c => ({ c, v: plan.mostSimilar(plan.simText(c.paragraphs), pool).v + (heads.has(c.paragraphs[0]?.text) ? 1 : 0) }));
     const chosen = [];
-    if (own) chosen.push(...cands);
+    if (own || body.pref?.hook) chosen.push(...cands.slice(0, own ? cands.length : count));
     else for (const x of scored.sort((a, b) => a.v - b.v)) {
       if (chosen.length >= count) break;
       const head = x.c.paragraphs[0]?.text || '';
@@ -437,7 +592,16 @@ const routes = {
     }
     while (chosen.length < want && scored.length) chosen.push(scored[chosen.length % scored.length].c);
     const usage = plan.usageFrom(jobs);
-    const batch = chosen.map((c, i) => ({ id: newId('i'), title: c.title, own: !!c.own, refSim: c.refSim, paragraphs: c.paragraphs, account: eligible[i % eligible.length].id, voice: body.voices?.length ? body.voices[i % body.voices.length] : config.voice }));
+    // 数字人出镜：按设置分配；用数据建议时，6 成按建议，4 成继续换着试
+    const pref = body.pref || null, follow = pref ? Math.round(chosen.length * 0.6) : 0;
+    const avModes = body.avatarMode === 'mix' ? ['none', 'ends', 'full'] : [body.avatarMode || 'none'];
+    const batch = chosen.map((c, i) => {
+      const f = i < follow;
+      return { id: newId('i'), title: c.title, own: !!c.own, refSim: c.refSim, paragraphs: c.paragraphs, account: eligible[i % eligible.length].id,
+        voice: f && pref.voice ? pref.voice : body.voices?.length ? body.voices[i % body.voices.length] : config.voice,
+        avatarMode: f && pref.avatar ? pref.avatar : avModes[i % avModes.length], presenterId: body.presenterId || null, followsPref: f };
+    });
+    if (batch.some(it => it.avatarMode !== 'none') && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象，先去「数字人形象」里添加');
     batch.forEach((it, i) => planItem(it, { product, usage, seed: i * 5 + jobs.length }));
     batch.forEach(it => finishItem(it, { product, nature, pool, batch }));
     overlapAll(batch);
@@ -516,6 +680,54 @@ const server = http.createServer(async (req, res) => {
       analyze(m).catch(e => { m.ai.pending = false; m.ai.error = e.message; save('materials', materials); });
       return;
     }
+    // 音色复刻：上传或录一段 10–20 秒的声音
+    if (req.method === 'PUT' && url.pathname === '/api/voices/clone') {
+      const q = url.searchParams;
+      if (q.get('consent') !== '1') return sendJson(res, 400, { error: '请先确认这段声音是本人，或已经拿到本人的书面授权' });
+      const name = String(q.get('name') || '').trim() || '我的声音';
+      const id = newId('v'), src = path.join(VOICE_DIR, id + '_src' + (path.extname(q.get('file') || '') || '.webm')), wav = path.join(VOICE_DIR, id + '.wav');
+      await new Promise((resolve, reject) => { const w = fs.createWriteStream(src); req.pipe(w); w.on('finish', resolve); w.on('error', reject); });
+      try {
+        await run(config.ffmpeg, ['-y', '-i', src, '-vn', '-ac', '1', '-ar', '24000', '-t', '20', '-c:a', 'pcm_s16le', wav]);
+        const secs = await (await import('./lib/ff.js')).duration(config, wav);
+        if (secs < 5) throw new Error(`录音只有 ${secs.toFixed(1)} 秒，至少要 10 秒左右`);
+        let voiceId, mock = false;
+        if (config.apiKey) voiceId = await cloneCreate(config, { wavFile: wav, prefix: 'v' + Date.now().toString(36).slice(-6), model: config.cloneModel || 'qwen-audio-3.1-tts-flash' });
+        else { voiceId = 'mock-' + id; mock = true; }
+        const v = { id: 'clone:' + voiceId, kind: 'clone', engine: 'speech', model: config.cloneModel || 'qwen-audio-3.1-tts-flash', voice: voiceId, name, gender: q.get('gender') || '', desc: String(q.get('desc') || ''), status: 'DEPLOYING', sample: path.basename(wav), secs: Math.round(secs), consent: { at: Date.now(), text: '已确认是本人声音或已获书面授权' }, mock, createdAt: Date.now() };
+        voices.push(v); save('voices', voices);
+        return sendJson(res, 200, v);
+      } finally { try { fs.unlinkSync(src); } catch {} }
+    }
+    // 数字人形象：上传一张正面半身照
+    if (req.method === 'PUT' && url.pathname === '/api/presenters') {
+      const q = url.searchParams;
+      if (q.get('consent') !== '1') return sendJson(res, 400, { error: '请先确认已拿到照片本人的书面授权' });
+      const id = newId('pr'), src = path.join(AVATAR_DIR, id + '_src' + (path.extname(q.get('file') || '') || '.jpg')), img = `${id}.jpg`, thumb = `${id}_thumb.jpg`;
+      await new Promise((resolve, reject) => { const w = fs.createWriteStream(src); req.pipe(w); w.on('finish', resolve); w.on('error', reject); });
+      try {
+        const dims = (await run(config.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', src])).trim().split('x').map(Number);
+        if (!(dims[0] >= 400 && dims[1] >= 400)) throw new Error('照片太小了，宽和高都要在 400 像素以上');
+        // 统一成竖屏 720×1280，人物居中，生成的数字人视频也是竖屏
+        await run(config.ffmpeg, ['-y', '-i', src, '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', '-q:v', '2', path.join(AVATAR_DIR, img)]);
+        await run(config.ffmpeg, ['-y', '-i', path.join(AVATAR_DIR, img), '-vf', 'scale=240:-2', path.join(AVATAR_DIR, thumb)]);
+        const p = { id, name: String(q.get('name') || '').trim() || '数字人', note: String(q.get('note') || ''), image: img, thumb, consent: { at: Date.now(), text: '已确认获得本人书面授权' }, createdAt: Date.now(), wasLandscape: dims[0] > dims[1] };
+        presenters.push(p); save('presenters', presenters);
+        return sendJson(res, 200, p);
+      } finally { try { fs.unlinkSync(src); } catch {} }
+    }
+    // 导入平台数据表
+    if (req.method === 'PUT' && url.pathname === '/api/data/import') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const buf = Buffer.concat(chunks), name = url.searchParams.get('name') || 'data.csv';
+      const rows = parseTable(buf, name);
+      if (rows.length < 2) return sendJson(res, 400, { error: '表里没有数据行' });
+      // 有的平台导出的表前面有几行说明，找第一行像表头的（包含「播放」）
+      const h = Math.max(0, rows.findIndex(r => r.some(c => /播放|观看/.test(String(c)))));
+      const table = rows.slice(h), token = newId('t');
+      IMPORTS.set(token, { name, rows: table }); setTimeout(() => IMPORTS.delete(token), 3600000);
+      return sendJson(res, 200, { token, header: table[0].map(String), rowCount: table.length - 1, sample: table.slice(1, 4), map: review.guessColumns(table[0]) });
+    }
     // 参考视频转文字
     if (req.method === 'PUT' && url.pathname === '/api/asr') {
       const ext = path.extname(url.searchParams.get('name') || '.mp4').toLowerCase() || '.mp4';
@@ -534,6 +746,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, await routes[key](body, url.searchParams));
     }
     if (req.method === 'GET' && url.pathname.startsWith('/media/')) return sendFile(req, res, safeJoin(MEDIA, url.pathname.slice(7)) || '', false);
+    if (req.method === 'GET' && url.pathname.startsWith('/voice/')) return sendFile(req, res, safeJoin(VOICE_DIR, url.pathname.slice(7)) || '', false);
+    if (req.method === 'GET' && url.pathname.startsWith('/avatar/')) return sendFile(req, res, safeJoin(AVATAR_DIR, url.pathname.slice(8)) || '', false);
     if (req.method === 'GET' && url.pathname.startsWith('/outputs/')) return sendFile(req, res, safeJoin(OUTPUTS, url.pathname.slice(9)) || '', url.searchParams.has('dl'));
     if (req.method === 'GET') return sendFile(req, res, safeJoin(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname.slice(1)) || '', false);
     res.writeHead(404); res.end();
@@ -548,5 +762,6 @@ server.on('error', e => {
   throw e;
 });
 server.listen(PORT, '127.0.0.1', () => {
+  pump(); // 上次没做完的排队任务、等数字人的任务，接着做
   console.log(`\n  企业成片工作台 v${VERSION} 已启动：http://localhost:${PORT}\n  关闭这个窗口，工作台就会停止。\n`);
 });

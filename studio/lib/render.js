@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { run, duration, hasStream } from './ff.js';
 import { tts } from './ai.js';
-import { MEDIA, OUTPUTS, JOBS_DIR } from './store.js';
+import { MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR } from './store.js';
+import { MAX_CHUNK, hashFiles } from './avatar.js';
 
 const PAD = 0.25; // 每句话后面留一点停顿（秒）
 
@@ -91,39 +92,55 @@ async function makeShot(cfg, seg, i, dir) {
 }
 
 // ---------- 整条视频 ----------
-export async function renderJob(cfg, job, { product, materials }, onStep) {
+// 分两步：先配音（要数字人的话提交数字人任务，返回 waiting，不占着队列）；数字人都好了再合成画面。
+export async function renderJob(cfg, job, { product, materials, voice, presenter }, onStep) {
   const dir = path.join(JOBS_DIR, job.id);
   fs.mkdirSync(dir, { recursive: true });
-  const segs = job.segments.map(s => ({ ...s, material: materials.find(m => m.id === s.materialId) || null }));
-  const n = segs.length;
+  const n = job.segments.length;
 
-  // 1. 配音
-  for (let i = 0; i < n; i++) {
-    onStep(`配音 ${i + 1}/${n}`, 5 + 40 * i / n);
-    const raw = path.join(dir, `a${String(i).padStart(3, '0')}_raw`);
-    const rawFile = await tts(cfg, segs[i].text, job.voice, raw + (cfg.apiKey ? '.wav' : '.wav'));
-    const wav = path.join(dir, `a${String(i).padStart(3, '0')}.wav`);
-    await run(cfg.ffmpeg, ['-y', '-i', rawFile, '-af', `apad=pad_dur=${PAD}`, '-ar', '44100', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
-    segs[i].audio = wav;
-    segs[i].audioDur = await duration(cfg, wav);
-    segs[i].dur = segs[i].audioDur;
+  // 1. 配音（做过就不重做）
+  if (!job.audioDone) {
+    job.segAudio = [];
+    for (let i = 0; i < n; i++) {
+      onStep(`配音 ${i + 1}/${n}`, 5 + 35 * i / n);
+      const raw = path.join(dir, `a${String(i).padStart(3, '0')}_raw.wav`);
+      await tts(cfg, job.segments[i].text, voice, raw);
+      const wav = path.join(dir, `a${String(i).padStart(3, '0')}.wav`);
+      await run(cfg.ffmpeg, ['-y', '-i', raw, '-af', `apad=pad_dur=${PAD}`, '-ar', '44100', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
+      job.segAudio.push({ file: path.basename(wav), dur: await duration(cfg, wav) });
+    }
+    job.audioDone = true;
   }
+
+  // 2. 数字人：按段切成不超过 18 秒的片段，提交生成，等全部好了再往下
+  const avIdx = avatarSegments(job);
+  if (avIdx.length && presenter && !job.avatarDone) {
+    if (!job.avatar) {
+      onStep('准备数字人', 42);
+      job.avatar = { pieces: await planPieces(cfg, job, avIdx, dir, presenter) };
+    }
+    const pending = job.avatar.pieces.filter(p => p.status !== 'done');
+    if (pending.length) return { waiting: true, pieces: job.avatar.pieces };
+    job.avatarDone = true;
+  }
+
+  const segs = job.segments.map((s, i) => ({ ...s, material: materials.find(m => m.id === s.materialId) || null, audio: path.join(dir, job.segAudio[i].file), audioDur: job.segAudio[i].dur, dur: job.segAudio[i].dur }));
   const total = segs.reduce((a, s) => a + s.dur, 0);
 
-  // 2. 每句配画面
+  // 3. 每句配画面（数字人的句子用数字人视频）
   for (let i = 0; i < n; i++) {
     onStep(`画面 ${i + 1}/${n}`, 45 + 35 * i / n);
-    segs[i].video = await makeShot(cfg, segs[i], i, dir);
+    segs[i].video = job.avatarDone && avIdx.includes(i) ? await avatarShot(cfg, job, i, dir) : await makeShot(cfg, segs[i], i, dir);
   }
 
-  // 3. 拼接
+  // 4. 拼接
   onStep('拼接', 82);
   fs.writeFileSync(path.join(dir, 'v.txt'), segs.map(s => `file '${path.basename(s.video)}'`).join('\n'));
   fs.writeFileSync(path.join(dir, 'a.txt'), segs.map(s => `file '${path.basename(s.audio)}'`).join('\n'));
   await run(cfg.ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', 'v.txt', '-c', 'copy', 'video.mp4'], { cwd: dir });
   await run(cfg.ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', 'a.txt', '-c', 'copy', 'voice.wav'], { cwd: dir });
 
-  // 4. 字幕、批准文号、AI 标识，合成最终视频
+  // 5. 字幕、批准文号、AI 标识，合成最终视频
   onStep('加字幕、合成', 88);
   const approval = product && job.nature !== 'kepu' ? product.approval : (product && job.showApproval ? product.approval : '');
   fs.writeFileSync(path.join(dir, 'subs.ass'), buildAss({ cfg, segments: segs, total, approval }));
@@ -135,6 +152,60 @@ export async function renderJob(cfg, job, { product, materials }, onStep) {
     '-movflags', '+faststart', '-shortest', path.join(OUTPUTS, outName)], { cwd: dir });
   onStep('完成', 100);
   return { output: outName, duration: Math.round(total * 10) / 10 };
+}
+
+// 哪几句用数字人：全程 = 每一句；开头和结尾 = 第一句、最后一句，以及标成开头、结尾的句子
+export function avatarSegments(job) {
+  const n = job.segments.length;
+  if (job.avatarMode === 'full') return job.segments.map((_, i) => i);
+  if (job.avatarMode === 'ends') return job.segments.map((s, i) => (i === 0 || i === n - 1 || /开头|结尾|下单|引导/.test(s.role || '')) ? i : -1).filter(i => i >= 0);
+  return [];
+}
+
+// 连续的数字人句子拼成一段音频，超过 18 秒就切开；每片记下它覆盖哪几句、各从哪儿到哪儿
+async function planPieces(cfg, job, avIdx, dir, presenter) {
+  const runs = [];
+  for (const i of avIdx) { const r = runs[runs.length - 1]; if (r && r[r.length - 1] === i - 1) r.push(i); else runs.push([i]); }
+  const pieces = [];
+  for (const r of runs) {
+    let cur = [], curDur = 0;
+    const flush = () => { if (cur.length) pieces.push({ spans: cur, dur: curDur }); cur = []; curDur = 0; };
+    for (const i of r) {
+      const d = job.segAudio[i].dur;
+      if (d <= MAX_CHUNK) { if (curDur + d > MAX_CHUNK) flush(); cur.push({ seg: i, from: 0, len: d }); curDur += d; }
+      else { flush(); for (let from = 0; from < d - 0.05; from += MAX_CHUNK) { const len = Math.min(MAX_CHUNK, d - from); pieces.push({ spans: [{ seg: i, from, len }], dur: len }); } }
+    }
+    flush();
+  }
+  for (const [k, p] of pieces.entries()) {
+    const out = path.join(dir, `av${k}.mp3`);
+    const inputs = p.spans.flatMap(sp => ['-ss', sp.from.toFixed(3), '-t', sp.len.toFixed(3), '-i', path.join(dir, job.segAudio[sp.seg].file)]);
+    await run(cfg.ffmpeg, ['-y', ...inputs, '-filter_complex', `${p.spans.map((_, j) => `[${j}:a]`).join('')}concat=n=${p.spans.length}:v=0:a=1[a]`, '-map', '[a]', '-ar', '24000', '-ac', '1', '-b:a', '128k', out]);
+    Object.assign(p, { audio: path.basename(out), key: `${hashFiles(presenter.imageAbs, out)}_${cfg.avatarResolution || '480P'}`, status: 'new' });
+  }
+  return pieces;
+}
+
+// 从数字人片段里截出第 i 句
+async function avatarShot(cfg, job, i, dir) {
+  const W = cfg.width, H = cfg.height, fit = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=30`;
+  const parts = [];
+  for (const p of job.avatar.pieces) {
+    let off = 0;
+    for (const sp of p.spans) {
+      if (sp.seg === i) {
+        const f = path.join(dir, `avs${i}_${parts.length}.mp4`);
+        await run(cfg.ffmpeg, ['-y', '-ss', off.toFixed(3), '-i', path.join(AVATAR_DIR, p.key + '.mp4'), '-t', sp.len.toFixed(3), '-vf', `${fit},tpad=stop_mode=clone:stop_duration=${sp.len.toFixed(3)}`, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', f]);
+        parts.push(f);
+      }
+      off += sp.len;
+    }
+  }
+  if (parts.length === 1) return parts[0];
+  const list = path.join(dir, `avs${i}.txt`), out = path.join(dir, `avs${i}.mp4`);
+  fs.writeFileSync(list, parts.map(f => `file '${path.basename(f)}'`).join('\n'));
+  await run(cfg.ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out], { cwd: dir });
+  return out;
 }
 
 // 素材入库时：读时长、画面方向、生成缩略图；长视频找出镜头切换点，建议切成几段

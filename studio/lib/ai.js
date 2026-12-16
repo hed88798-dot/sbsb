@@ -1,6 +1,7 @@
 // 调用阿里云百炼：通义千问写文案、Qwen-TTS 配音。没有填 Key 时走「模拟模式」，方便先把流程跑通。
 import fs from 'node:fs';
 import { run } from './ff.js';
+import { synth, findVoice } from './voices.js';
 
 const BASE = 'https://dashscope.aliyuncs.com';
 const NATURE = {
@@ -203,7 +204,7 @@ export async function rewrite(cfg, { text, mode, product }) {
   return out.trim().replace(/^["“]|["”]$/g, '');
 }
 
-// 配音：Qwen-TTS，返回本地音频文件路径
+// 配音：按音色库里的音色合成一句，返回本地音频文件路径。voice 是音色库的一条
 export async function tts(cfg, text, voice, outFile) {
   if (!cfg.apiKey) {
     // 模拟模式：生成与文字长度相当的静音，保证后面的合成流程能跑通
@@ -211,14 +212,8 @@ export async function tts(cfg, text, voice, outFile) {
     await run(cfg.ffmpeg, ['-y', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', secs.toFixed(2), outFile]);
     return outFile;
   }
-  const r = await post(cfg, '/api/v1/services/aigc/multimodal-generation/generation', {
-    model: cfg.ttsModel, input: { text, voice: voice || cfg.voice, language_type: 'Chinese' }
-  });
-  const url = r?.output?.audio?.url;
-  if (!url) throw new Error('配音接口没有返回音频地址：' + JSON.stringify(r).slice(0, 200));
-  const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-  if (!res.ok) throw new Error(`下载配音失败（${res.status}）`);
-  fs.writeFileSync(outFile, Buffer.from(await res.arrayBuffer()));
+  const entry = typeof voice === 'string' || !voice ? findVoice([], voice || cfg.voice) : voice;
+  await synth(cfg, entry, text, outFile);
   return outFile;
 }
 

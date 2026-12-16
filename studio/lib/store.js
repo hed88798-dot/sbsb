@@ -9,8 +9,10 @@ export const DATA = path.join(ROOT, 'data');
 export const MEDIA = path.join(DATA, 'media');
 export const OUTPUTS = path.join(DATA, 'outputs');
 export const JOBS_DIR = path.join(DATA, 'jobs');
+export const AVATAR_DIR = path.join(DATA, 'avatar'); // 数字人片段和形象照片，按内容缓存，同样的照片+配音不重复生成
+export const VOICE_DIR = path.join(DATA, 'voices');
 
-for (const d of [DATA, MEDIA, OUTPUTS, JOBS_DIR]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DATA, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR]) fs.mkdirSync(d, { recursive: true });
 
 const file = name => path.join(DATA, name + '.json');
 
