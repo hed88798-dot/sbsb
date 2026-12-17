@@ -12,7 +12,8 @@ const BASE = process.env.AUTODL_BASE || 'https://autodl.art';
 export const DEFAULT_WORKFLOWS = {
   t2v: 'minimax_h3_lightx2v_no_pic',            // H3 文生视频（1–15 秒，480p/768p）
   i2v: 'minimax_h3_lightx2v_v5_15s',            // H3 多图参考生视频 15 秒（产品图、首帧图当参考，1–15 秒）
-  avatar: 'minimax_h3_image_audio_to_video'      // H3 图生视频-音频同步（自动对口型，1 张图 + 1 段音频，1–15 秒）
+  avatar: 'minimax_h3_image_audio_to_video',     // H3 图生视频-音频同步（自动对口型，1 张图 + 1 段音频，1–15 秒）
+  clip: 'minimax_h3_801'                          // H3 九图 15 秒（无字幕版）：生成数字人底片。H3 会把提示词当台词念出来并配上字幕，这版专门压字幕
 };
 export const MAX_SEC = 15;
 

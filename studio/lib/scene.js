@@ -50,6 +50,8 @@ function mockDescribe({ text, catName, sub, animal }) {
 // AI 生成素材：把企业随手写的描述润色成一段给视频模型的提示词（画面 + 镜头运动）
 export const NEGATIVE = '文字，字幕，水印，logo，品牌标志，病死动物，病态，伤口，血迹，粪便，白大褂，药瓶特写，模糊，变形，画面闪烁，电影感，广告大片，艺术滤镜，背景虚化，光斑，丁达尔光，过度调色';
 // 兽药电商视频最要紧的是真实：所有画面都按「养殖场里随手实拍」来写
+// H3 是「声音画面一起生成」的模型：提示词里像句子的话，画面里有人时会被人念出来、还配上字幕。每个视频提示词都要说清楚没人说话
+export const QUIET = '全片没有台词、没有旁白，画面里的人不开口说话，只有现场环境声';
 export const DOC_STYLE = '纪实实拍：像养殖户或技术员用手机、固定机位在真实养殖场里随手拍的视频；普通日常光线（舍内灯光或阴天自然光），不打光、不逆光、不要光斑和光束；正常景深，背景清楚不虚化；不调色，不要电影感、广告大片感；场景和物品就是普通养殖场里真实的样子，可以有点杂乱，不摆拍';
 export async function polish(cfg, { text, catName, sub, animal, productName }) {
   const raw = String(text || '').trim();
@@ -68,7 +70,7 @@ export async function polish(cfg, { text, catName, sub, animal, productName }) {
 const videoMock = cfg => !cfg.autodlToken && !cfg.apiKey;
 export async function submitT2V(cfg, { prompt, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mock: true };
-  const r = await h3.submit(cfg, 't2v', { prompt: `${prompt}\n${DOC_STYLE}。竖屏 9:16。不要出现：${NEGATIVE}`, duration, resolution });
+  const r = await h3.submit(cfg, 't2v', { prompt: `${prompt}\n${DOC_STYLE}。竖屏 9:16。${QUIET}。不要出现：${NEGATIVE}`, duration, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
@@ -105,14 +107,14 @@ export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
 // 3. 用一张图（首帧或产品图）生成视频：MiniMax H3（AutoDL.Art）
 export async function submitVideo(cfg, { frameJpg, motion, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now(), mock: true };
-  const r = await h3.submit(cfg, 'i2v', { prompt: `以参考图为画面主体和第一帧，${motion}。${DOC_STYLE}。竖屏 9:16，保持参考图里的场景、物体外观、包装和文字不变，不要出现：${NEGATIVE}`, duration, imageFile: frameJpg, resolution });
+  const r = await h3.submit(cfg, 'i2v', { prompt: `以参考图为画面主体和第一帧，${motion}。${DOC_STYLE}。竖屏 9:16，保持参考图里的场景、物体外观、包装和文字不变。${QUIET}。不要出现：${NEGATIVE}`, duration, imageFile: frameJpg, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
 // 数字人底片：人物照（+ 产品图）当参考图，按写好的提示词生成一段人对着镜头的视频
 export async function submitVideoRefs(cfg, { imageFiles, prompt, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now() + Math.random().toString(36).slice(2, 5), mock: true };
-  const r = await h3.submit(cfg, 'i2v', { prompt, duration, imageFiles, resolution });
+  const r = await h3.submit(cfg, 'clip', { prompt, duration, imageFiles, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 

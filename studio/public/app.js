@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.9.0';
+const APP_VERSION = '2.9.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -850,7 +850,7 @@ function renderSettings() {
   $('#setReview').value = c.review.mode; $('#setReviewN').value = c.review.n;
   $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
   $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
-  $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
+  $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3clip').value = c.h3.clip || ''; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
   $('#setFrameModel').value = c.frameModel || 'MiniMax-H3-Image'; $('#setPFrame').value = c.prices.frame;
   $('#setLipEngine').innerHTML = Object.entries(c.lipEngines || {}).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''); $('#setLipEngine').value = c.lipEngine; $('#setPLip').value = c.prices.lipPerSec;
   $('#setWavespeed').value = ''; $('#setWavespeed').placeholder = c.wavespeedKey || '粘贴 Key（不用加 Bearer）';
@@ -861,7 +861,7 @@ function renderSettings() {
 }
 async function saveCfg() {
   const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value, lipPerSec: $('#setPLip').value }, lipEngine: $('#setLipEngine').value, wavespeedKey: $('#setWavespeed').value, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value, lipPerSec: $('#setPLip').value }, lipEngine: $('#setLipEngine').value, wavespeedKey: $('#setWavespeed').value, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value, clip: $('#setH3clip').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
@@ -1262,7 +1262,7 @@ function clipCard(c) {
     : c.status === 'off' ? `<button class="btn tiny" data-cst="ok">恢复</button><button class="btn tiny" data-cdel>删除</button>`
     : c.status === 'failed' ? `<button class="btn tiny" data-cdel>删除</button>` : '';
   return `<div class="ccard" data-clip="${c.id}">${media}<div class="in"><b>${esc(c.name)}</b><div class="small muted">${c.source}${c.duration ? ` · ${c.duration} 秒` : ''} · ${CLIP_ST[c.status]}</div><div class="chips">${tags}</div>
-    ${c.status === 'review' ? '<div class="small" style="color:var(--amber)">看一遍：像不像本人？嘴有没有被挡？产品包装对不对？镜头稳不稳？</div>' : ''}
+    ${c.status === 'review' ? '<div class="small" style="color:var(--amber)">看一遍：像不像本人？画面上有没有字幕、文字？嘴有没有被挡？产品包装对不对？有没有穿白大褂？有任何一条不对就点「不要了」。</div>' : ''}
     <div class="cedit hide"><input type="text" data-cf="name" value="${esc(c.name)}" placeholder="名字"><input type="text" data-cf="scene" value="${esc(c.scene || '')}" placeholder="场景，如：鸡舍门口"><select data-cf="action">${(S.clipOpts?.actions || []).map(a => `<option ${a === c.action ? 'selected' : ''}>${a}</option>`).join('')}</select>
       <div class="small">适合讲：${S.roles.map(r => `<label style="display:inline-flex;gap:3px;margin-right:6px;align-items:center"><input type="checkbox" data-cuse="${r.name}" ${(c.uses || []).includes(r.name) ? 'checked' : ''} style="width:auto">${r.name}</label>`).join('')}</div><button class="btn tiny primary" data-csave>保存</button></div>
     <div class="row" style="margin-top:6px">${acts}</div></div></div>`;

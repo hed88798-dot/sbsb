@@ -20,7 +20,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.9.0';
+export const VERSION = '2.9.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -387,7 +387,12 @@ async function pollClips() {
       try {
         const out = path.join(AVATAR_DIR, c.file);
         const r = await scene.checkVideo(config, { taskId: c.taskId, submittedAt: c.submittedAt, duration: c.duration || 8, frameAbs: path.join(AVATAR_DIR, presenterById(c.presenterId)?.image || '') }, out);
-        if (r.status === 'SUCCEEDED') Object.assign(c, await probeClip(c.file), { status: 'review', doneAt: Date.now() });
+        if (r.status === 'SUCCEEDED') {
+          // 底片只要画面：去掉 H3 自己配的声音（之后会换成配音）
+          const tmp = out.replace(/\.mp4$/, '_v.mp4');
+          try { await run(config.ffmpeg, ['-y', '-i', out, '-an', '-c:v', 'copy', tmp]); fs.renameSync(tmp, out); } catch { fs.rmSync(tmp, { force: true }); }
+          Object.assign(c, await probeClip(c.file), { status: 'review', doneAt: Date.now() });
+        }
         else if (r.error) Object.assign(c, { status: 'failed', error: r.error });
         else if (Date.now() - c.submittedAt > 23 * 3600000) Object.assign(c, { status: 'failed', error: '超过 23 小时还没生成好' });
       } catch (e) { c.lastError = e.message; }
@@ -716,7 +721,16 @@ const routes = {
     const prodImg = prod ? materials.find(m => m.status !== 'off' && m.cat === 'product' && m.productId === prod.id && m.type === 'image') : null;
     if (prod && !prodImg) throw new Error(`「${prod.short || prod.name}」还没有产品图。先在素材库「图片」里传一张真实产品照片，分类选产品，生成的包装才不会走样`);
     const count = Math.min(4, Math.max(1, Number(body.count) || 1)), sec = Math.min(15, Math.max(5, Math.round(Number(body.duration) || 10)));
-    const prompt = `参考图1里的人${prod ? `，手里拿着参考图2里的产品（包装、颜色、文字和参考图2完全一样，不要画成别的产品）` : ''}。场景：${scene_}。${pose}，${action === '手拿产品' ? '把产品拿在胸前，正面朝向镜头' : action}，正对镜头，${shot}，竖屏构图。人在自然地停顿、准备说话：嘴巴轻轻闭合或微微张开，有自然的眨眼、轻微点头和小手势，身体基本不移动，镜头固定不动。人物的长相、发型、衣服和参考图1完全一样。不要穿白大褂，不要出现字幕和文字。${String(body.extra || '').trim()}\n${scene.DOC_STYLE}`;
+    // 写成「分镜脚本」的样子，并明确「没有台词」：H3 会把提示词里像句子的话当台词念出来，还在画面上配字幕
+    const extra = String(body.extra || '').trim().replace(/[「」"“”]/g, '');
+    const prompt = [
+      `【画面】竖屏 9:16，真人实拍，手机固定机位，${shot}，镜头全程不动。地点：${scene_}，日常光线，背景清楚。`,
+      `【人物】角色A就是参考图1里的人，长相、发型、衣服和参考图1一致${prod ? '；角色A手里拿着参考图2里的产品，产品包装和参考图2一致，正面朝向镜头，拿在胸前' : ''}。${extra ? '补充：' + extra + '。' : ''}`,
+      `【动作】0–${sec} 秒：角色A${pose}，正对镜头，安静地看着镜头，偶尔眨眼、轻轻点头，${action === '手拿产品' ? '双手稳稳拿着产品' : action === '讲解' ? '手自然放在身前' : action}，身体基本不动。`,
+      `【台词】无。角色A全程闭着嘴，不说话。`,
+      `【声音】只有现场环境声，没有人声、没有旁白、没有音乐。`,
+      `【画面干净】画面上只有人物和场景本身。`
+    ].join('\n');
     const made = [];
     for (let k = 0; k < count; k++) {
       const id = newId('c'), c = { id, presenterId: pr.id, file: `c_${id}.mp4`, name: `${scene_}·${pose}·${action}`, scene: scene_, pose, action, shotSize: shot, productId: prod?.id || null,
