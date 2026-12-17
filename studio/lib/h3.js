@@ -34,72 +34,88 @@ async function call(cfg, method, url, body) {
   return j.data ?? j;
 }
 
-// 读工作流的参数规则，整理成 [{name, type, options, min, max, required}]。读不到就返回空，按默认字段名提交
+// 读工作流的参数规则：先在线读官方详情（GET www.autodl.art/api/v1/comfyui/workflows/{id}，规则在 data.input_rules，键就是字段名），
+// 读不到就用内置的规则表（lib/h3-workflows.json）。只往请求里放工作流真的有的字段，多一个都会被拒（「存在未定义的参数」）
+const BUILTIN = JSON.parse(fs.readFileSync(new URL('./h3-workflows.json', import.meta.url), 'utf8')).workflows;
+const DETAIL_BASE = process.env.AUTODL_BASE || 'https://www.autodl.art';
 const ruleCache = new Map();
+function normRules(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const entries = Array.isArray(raw) ? raw.map(r => [r.name ?? r.key ?? r.field_name, r]) : Object.entries(raw);
+  const out = {};
+  for (const [k, r] of entries) {
+    if (!k || typeof r !== 'object') continue;
+    out[k] = { type: String(r.type || '').toLowerCase(), required: !!r.required, min: r.min, max: r.max,
+      options: (r.options || []).map(o => typeof o === 'object' ? (o.label ?? o.value) : o).map(String), default: r.default };
+  }
+  return Object.keys(out).length ? out : null;
+}
 async function rulesOf(cfg, wf) {
   if (ruleCache.has(wf)) return ruleCache.get(wf);
-  let list = [];
+  let rules = null, from = 'builtin';
   try {
-    const d = await call(cfg, 'GET', `/api/v1/comfyui/workflows/${encodeURIComponent(wf)}`);
-    const raw = d?.input_rules ?? d?.workflow?.input_rules ?? d?.inputs ?? [];
-    const arr = Array.isArray(raw) ? raw : Object.entries(raw).map(([k, v]) => ({ name: k, ...(typeof v === 'object' ? v : {}) }));
-    list = arr.map(r => ({
-      name: r.name ?? r.key ?? r.field ?? r.field_name ?? r.param,
-      type: String(r.type ?? r.input_type ?? '').toLowerCase(),
-      options: (r.options ?? r.enum ?? r.values ?? r.choices ?? []).map(o => typeof o === 'object' ? (o.value ?? o.label) : o).map(String),
-      min: r.min, max: r.max, required: !!(r.required ?? r.is_required)
-    })).filter(r => r.name);
-  } catch { list = []; }
-  ruleCache.set(wf, list);
-  return list;
+    const res = await fetch(`${DETAIL_BASE}/api/v1/comfyui/workflows/${encodeURIComponent(wf)}`, { headers: { 'Content-Type': 'application/json', ...(cfg.autodlToken ? { Authorization: cfg.autodlToken } : {}) }, signal: AbortSignal.timeout(20000) });
+    const j = await res.json();
+    rules = normRules(j?.data?.input_rules ?? j?.data?.rules);
+    if (rules) from = 'online';
+  } catch {}
+  if (!rules) rules = BUILTIN[wf] ? normRules(BUILTIN[wf].rules) : null;
+  const r = { rules, from };
+  if (rules) ruleCache.set(wf, r);
+  return r;
 }
-const isImg = r => r.type === 'image' || /image|frame|pic|img/i.test(r.name) && !/num|count/i.test(r.name);
-const isAud = r => r.type === 'audio' || /audio/i.test(r.name) && !/duration|num|count/i.test(r.name);
-// 分辨率：优先选竖屏、想要的档位（768 / 480）
+// 分辨率：在工作流给的选项里，优先选竖屏、想要的档位（768 / 480）
 function pickRes(rule, want) {
   const o = rule?.options || [];
-  return o.find(x => x.includes(want) && x.includes('竖')) || o.find(x => x.includes('竖')) || o.find(x => x.includes(want)) || o[0] || `${want}p竖`;
+  return o.find(x => x.startsWith(want) && x.includes('竖')) || o.find(x => x.includes('竖')) || rule?.default || o[0] || `${want}p竖`;
 }
 const dataUrl = (file, mime) => `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+const ORDER = k => (k === 'first_frame' ? -2 : k === 'last_frame' ? -1 : Number((k.match(/(\d+)$/) || [0, 99])[1]));
 
 // kind：t2v（文生视频）/ i2v（用图生成）/ avatar（数字人对口型）
 export async function submit(cfg, kind, { prompt, duration, imageFile, audioFile, resolution }) {
   const wf = (cfg.h3 || {})[kind] || DEFAULT_WORKFLOWS[kind];
-  const rules = await rulesOf(cfg, wf);
-  const has = n => rules.some(r => r.name === n);
+  const { rules } = await rulesOf(cfg, wf);
   const want = String(resolution || cfg.h3Resolution || '768').replace(/\D/g, '') || '768';
   const body = {};
-  // 提示词
-  const pr = rules.find(r => /^prompt$/i.test(r.name)) || rules.find(r => r.type === 'prompt') || rules.find(r => /prompt/i.test(r.name) && r.type !== 'image');
-  body[pr ? pr.name : 'prompt'] = prompt;
-  // 时长（按工作流的上下限裁一下）
-  const dr = rules.find(r => /^(duration|seconds|video_duration|length)$/i.test(r.name));
   let sec = Math.round(Math.max(1, Math.min(MAX_SEC, Number(duration) || 5)));
-  if (dr) { if (dr.min !== undefined) sec = Math.max(Number(dr.min), sec); if (dr.max !== undefined) sec = Math.min(Number(dr.max), sec); }
-  if (!(kind === 'avatar' && dr && !dr.required && !duration)) body[dr ? dr.name : 'duration'] = sec;
-  // 分辨率
-  const rr = rules.find(r => /resolution|aspect_ratio/i.test(r.name));
-  body[rr ? rr.name : 'resolution'] = pickRes(rr, want);
-  // 图片：首帧 / 参考图
-  if (imageFile) {
-    const url = dataUrl(imageFile, /\.png$/i.test(imageFile) ? 'image/png' : 'image/jpeg');
-    const imgs = rules.filter(isImg);
-    if (has('first_frame')) { body.first_frame = url; if (rules.find(r => r.name === 'last_frame')?.required) body.last_frame = url; }
-    else if (imgs.length) body[imgs[0].name] = url;
-    else body.ref_image_0 = url;
+  if (!rules) {
+    // 不认识的工作流、又读不到规则：按最常见的字段名猜
+    if (prompt) body.prompt = prompt;
+    body.duration = sec; body.resolution = `${want}p竖`;
+    if (imageFile) body.ref_image_0 = dataUrl(imageFile, /\.png$/i.test(imageFile) ? 'image/png' : 'image/jpeg');
+  } else {
+    const has = k => k in rules;
+    // 提示词：有的工作流（比如对口型）根本没有提示词字段，就不传
+    const pk = has('prompt') ? 'prompt' : Object.keys(rules).find(k => rules[k].type === 'prompt');
+    if (pk && prompt) body[pk] = prompt;
+    // 时长：duration 或 audio_duration，按上下限裁
+    const dk = has('duration') ? 'duration' : has('audio_duration') ? 'audio_duration' : null;
+    if (dk) { const r = rules[dk]; if (r.min !== undefined) sec = Math.max(Number(r.min), sec); if (r.max !== undefined) sec = Math.min(Number(r.max), sec); body[dk] = sec; }
+    if (has('resolution')) body.resolution = pickRes(rules.resolution, want);
+    // 图片：有首帧字段放首帧（尾帧必填时放同一张），否则放第一个图片字段
+    const imgs = Object.keys(rules).filter(k => rules[k].type === 'image').sort((a, b) => ORDER(a) - ORDER(b));
+    const auds = Object.keys(rules).filter(k => rules[k].type === 'audio').sort((a, b) => ORDER(a) - ORDER(b));
+    if (imageFile) {
+      if (!imgs.length) throw new Error(`工作流 ${wf} 不收图片，换一个能用图生成的工作流`);
+      const url = dataUrl(imageFile, /\.png$/i.test(imageFile) ? 'image/png' : 'image/jpeg');
+      if (has('first_frame')) { body.first_frame = url; if (rules.last_frame?.required) body.last_frame = url; }
+      else body[imgs[0]] = url;
+    } else if (imgs.some(k => rules[k].required)) throw new Error(`工作流 ${wf} 必须要一张图片`);
+    if (audioFile) {
+      if (!auds.length) throw new Error(`工作流 ${wf} 不收音频，数字人要用「图生视频-音频同步」类的工作流`);
+      const mp3 = audioFile.replace(/\.\w+$/, '') + '.h3.mp3';
+      await run(cfg.ffmpeg, ['-y', '-i', audioFile, '-ac', '1', '-ar', '32000', '-b:a', '96k', mp3]);
+      body[auds[0]] = dataUrl(mp3, 'audio/mpeg');
+      fs.rmSync(mp3, { force: true });
+    }
   }
-  // 音频（数字人）：转成 mp3 再传，体积小
-  if (audioFile) {
-    const mp3 = audioFile.replace(/\.\w+$/, '') + '.h3.mp3';
-    await run(cfg.ffmpeg, ['-y', '-i', audioFile, '-ac', '1', '-ar', '32000', '-b:a', '96k', mp3]);
-    const aud = rules.filter(isAud);
-    body[aud.length ? aud[0].name : 'ref_audio_0'] = dataUrl(mp3, 'audio/mpeg');
-    fs.rmSync(mp3, { force: true });
-  }
-  const d = await call(cfg, 'POST', `/api/v1/comfyui/comfyui_workflow/${encodeURIComponent(wf)}`, body);
+  let d;
+  try { d = await call(cfg, 'POST', `/api/v1/comfyui/comfyui_workflow/${encodeURIComponent(wf)}`, body); }
+  catch (e) { throw new Error(`${e.message}（工作流 ${wf}，传了这些字段：${Object.keys(body).join('、')}）`); }
   const taskId = d?.task_id || d?.taskId;
   if (!taskId) throw new Error('AutoDL 没有返回任务号：' + JSON.stringify(d).slice(0, 200));
-  return { taskId: String(taskId), workflow: wf, seconds: sec };
+  return { taskId: String(taskId), workflow: wf, seconds: sec, fields: Object.keys(body) };
 }
 
 // 查任务：RUNNING / SUCCEEDED（已下载到 outMp4）/ FAILED

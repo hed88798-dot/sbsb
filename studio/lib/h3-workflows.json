@@ -1,0 +1,1410 @@
+{
+"_说明": "AutoDL.Art 上 MiniMax H3 工作流的参数规则（字段名、类型、范围、分辨率选项）。来源：AutoDL 官方工作流接口 https://www.autodl.art/api/v1/comfyui/workflows ，2026-11-05 的整理。运行时会先在线读最新规则，读不到才用这里的。",
+"workflows": {
+"minimax_h3_zm_titim": {
+"name": "H3全自动多角色动迁替换",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 5,
+"max": 25
+},
+"prompt": {
+"type": "prompt"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"ref_video": {
+"type": "video",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"768p竖",
+"768p横"
+],
+"default": "768p竖"
+},
+"video_subject_to_replace": {
+"type": "string"
+}
+}
+},
+"minimax_h3_zm_titi": {
+"name": "H3全自动角色动迁替换",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 5,
+"max": 25
+},
+"prompt": {
+"type": "prompt"
+},
+"ref_image": {
+"type": "image",
+"required": true
+},
+"ref_video": {
+"type": "video",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"768p竖",
+"768p横"
+],
+"default": "768p竖"
+}
+}
+},
+"minimax_h3_zm_u22": {
+"name": "H3多图多音频生视频(短剧带货版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p横",
+"480p竖",
+"768p横",
+"768p竖"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 0,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_zm_u24": {
+"name": "H3多图多音频生视频(升级画质)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p横",
+"480p竖",
+"768p横",
+"768p竖",
+"480p(1:1)",
+"768p(1:1)"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 0,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_lightx2v_v5_15s": {
+"name": "H3多图生视频15秒",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"480p横",
+"768p横",
+"480p(1:1)",
+"768p(1:1)"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_image_audio_to_video_v2_15s": {
+"name": "H3多图多音频生视频15秒",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image"
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"480p横",
+"768p横"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_zm_nono": {
+"name": "H3多图多音频生视频(影视画质)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p横",
+"480p竖",
+"768p横",
+"768p竖",
+"960p横",
+"960p竖"
+],
+"default": "768p竖"
+}
+}
+},
+"minimax_h3_lightx2v_v5": {
+"name": "H3多图参考生视频",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 10
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"1080p竖",
+"480p横",
+"768p横",
+"1080p横",
+"480p(1:1)",
+"768p(1:1)",
+"1080p(1:1)"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_lightx2v_no_pic": {
+"name": "H3文生视频",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"480p横",
+"768p横",
+"480p(1:1)",
+"768p(1:1)"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_zm_u30": {
+"name": "H3多图多音频生视频(超清画质)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p横",
+"480p竖",
+"768p横",
+"768p竖",
+"960p横",
+"960p竖"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 0,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_803": {
+"name": "H3九图三音15s(画质增强版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"mode": {
+"type": "enum",
+"options": [
+"高速模式",
+"高质模式"
+],
+"default": "高质模式"
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image"
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"768p竖(768*1376)",
+"1088p竖(1088*1920)",
+"1440p竖(1440*2560)",
+"480p横(864*480)",
+"768p横(1376*768)",
+"1088p横(1920*1088)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_lightx2v": {
+"name": "H3首尾帧生成视频",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"first_frame": {
+"type": "image",
+"required": true
+},
+"last_frame": {
+"type": "image",
+"required": true
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"480p横",
+"768p横",
+"480p(1:1)",
+"768p(1:1)"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_zm_u08": {
+"name": "H3多图多音频生视频(高速版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p横",
+"480p竖",
+"768p横",
+"768p竖",
+"480p(1:1)",
+"768p(1:1)"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 0,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_image_audio_to_video_v2": {
+"name": "H3多图多音频生视频",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 10
+},
+"prompt": {
+"type": "prompt",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image"
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"1080p竖",
+"480p横",
+"768p横",
+"1080p横"
+],
+"default": "768p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_z0902": {
+"name": "H3六图生视频（多图一致性创作）",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"480p横(864*480)",
+"768p竖(768*1376)",
+"768p横(1376*768)",
+"1088p竖(1088*1920)",
+"1088p横(1920*1088)",
+"1440p竖(1440*2560)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_801": {
+"name": "H3九图15s(无字幕版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"mode": {
+"type": "enum",
+"options": [
+"高速模式",
+"高质模式"
+],
+"default": "高质模式"
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"768p竖(768*1376)",
+"1088p竖(1088*1920)",
+"1440p竖(1440*2560)",
+"480p横(864*480)",
+"768p横(1376*768)",
+"1088p横(1920*1088)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_802": {
+"name": "H3九图15s(画质增强版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"mode": {
+"type": "enum",
+"options": [
+"高速模式",
+"高质模式"
+],
+"default": "高质模式"
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_image_0": {
+"type": "image"
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"768p竖(768*1376)",
+"1088p竖(1088*1920)",
+"1440p竖(1440*2560)",
+"480p横(864*480)",
+"768p横(1376*768)",
+"1088p横(1920*1088)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_805": {
+"name": "H3九图三音15s(多模式版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio"
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image"
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"480p横(864*480)",
+"768p竖(768*1376)",
+"768p横(1376*768)",
+"1088p竖(1088*1920)",
+"1088p横(1920*1088)",
+"1440p竖(1440*2560)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+},
+"style_preset": {
+"type": "enum",
+"options": [
+"文戏模式-真人-文戏",
+"文戏模式-真人-文戏+真实质感",
+"武打模式-真人-武戏",
+"武打模式-真人-武戏+真实质感",
+"漫剧模式-漫剧-文戏",
+"漫剧模式-漫剧-武戏"
+],
+"default": "武打模式-真人-武戏+真实质感"
+}
+}
+},
+"minimax_h3_804": {
+"name": "H3九图15s(多模式版)",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_image_0": {
+"type": "image"
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"480p横(864*480)",
+"768p竖(768*1376)",
+"768p横(1376*768)",
+"1088p竖(1088*1920)",
+"1088p横(1920*1088)",
+"1440p竖(1440*2560)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 100000000000000000
+},
+"style_preset": {
+"type": "enum",
+"options": [
+"文戏模式-真人-文戏",
+"文戏模式-真人-文戏+真实质感",
+"武打模式-真人-武戏",
+"武打模式-真人-武戏+真实质感",
+"漫剧模式-漫剧-文戏",
+"漫剧模式-漫剧-武戏"
+],
+"default": "武打模式-真人-武戏+真实质感"
+}
+}
+},
+"minimax_h3_image_audio_to_video": {
+"name": "H3图生视频-音频同步(自动对口型)",
+"rules": {
+"audio_duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"ref_audio_0": {
+"type": "audio",
+"required": true
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖",
+"768p竖",
+"1080p竖",
+"480p横",
+"768p横",
+"1080p横"
+],
+"default": "768p竖"
+}
+}
+},
+"minimax_h3_b99_002": {
+"name": "H3首尾帧生成视频",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"first_frame": {
+"type": "image",
+"required": true
+},
+"last_frame": {
+"type": "image",
+"required": true
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"736p竖",
+"736p横",
+"736p(1:1)"
+],
+"default": "736p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_z0901": {
+"name": "H3文生视频（高质量创意直出）",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"480p横(864*480)",
+"768p竖(768*1344)",
+"768p横(1344*768)",
+"1088p竖(1088*1920)",
+"1088p横(1920*1088)",
+"1440p竖(1440*2560)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1344)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_z0903": {
+"name": "H3六图三音频生视频（高质量音画融合）",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_audio_0": {
+"type": "audio",
+"required": true
+},
+"ref_audio_1": {
+"type": "audio"
+},
+"ref_audio_2": {
+"type": "audio"
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"480p竖(480*864)",
+"480p横(864*480)",
+"768p竖(768*1376)",
+"768p横(1376*768)",
+"1088p竖(1088*1920)",
+"1088p横(1920*1088)",
+"1440p竖(1440*2560)",
+"1440p横(2560*1440)"
+],
+"default": "768p竖(768*1376)"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_b99_003_12s": {
+"name": "H3多图生视频12秒",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"ref_image_0": {
+"type": "image",
+"required": true
+},
+"ref_image_1": {
+"type": "image"
+},
+"ref_image_2": {
+"type": "image"
+},
+"ref_image_3": {
+"type": "image"
+},
+"ref_image_4": {
+"type": "image"
+},
+"ref_image_5": {
+"type": "image"
+},
+"ref_image_6": {
+"type": "image"
+},
+"ref_image_7": {
+"type": "image"
+},
+"ref_image_8": {
+"type": "image"
+},
+"resolution": {
+"type": "enum",
+"options": [
+"736p竖",
+"736p横",
+"736p(1:1)"
+],
+"default": "736p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+},
+"minimax_h3_b99_001": {
+"name": "H3文生视频",
+"rules": {
+"duration": {
+"type": "integer",
+"min": 1,
+"max": 15
+},
+"prompt": {
+"type": "string",
+"required": true
+},
+"resolution": {
+"type": "enum",
+"options": [
+"736p竖",
+"736p横",
+"736p(1:1)"
+],
+"default": "736p竖"
+},
+"seed": {
+"type": "integer",
+"min": 1,
+"max": 999999999999999
+}
+}
+}
+}
+}
