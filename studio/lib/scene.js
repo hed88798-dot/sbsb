@@ -46,6 +46,36 @@ function mockDescribe({ text, catName, sub, animal }) {
   };
 }
 
+// AI 生成素材：把企业随手写的描述润色成一段给视频模型的提示词（画面 + 镜头运动）
+export const NEGATIVE = '文字，字幕，水印，logo，品牌标志，病死动物，病态，伤口，血迹，粪便，白大褂，药瓶特写，模糊，变形，画面闪烁';
+export async function polish(cfg, { text, catName, sub, animal, productName }) {
+  const raw = String(text || '').trim();
+  const fallback = `写实风格，竖构图，手机实拍质感。${raw}。${animal ? '画面中的' + animal + '健康、精神好。' : ''}自然光，画面干净，没有文字和标志。镜头缓慢推进，主体有自然的小动作。`;
+  if (!cfg.apiKey) return { prompt: fallback + '（模拟模式：填 Key 后由 AI 润色）', mock: true };
+  const out = await chat(cfg, [
+    { role: 'system', content: `你是短视频 B-roll 素材的提示词编辑。把用户对画面的简单描述，润色成一段给 AI 视频模型的中文提示词，用于畜禽养殖、兽药企业的竖屏短视频。
+要求：80–200 字；写清楚 场景、主体、动作、景别、光线、镜头运动（如 缓慢推进、横移、跟拍、固定机位），写实摄影风格、竖构图；动物必须健康、精神好；不要出现文字、字幕、logo、品牌包装、人脸特写、兽医或专家形象、白大褂、病态或死亡的动物、伤口血迹；保留用户描述里的关键要素，不要加用户没提的产品名。
+只输出润色后的提示词本身，不要解释，不要加引号。` },
+    { role: 'user', content: `用户描述：${raw}${catName ? `\n素材分类：${catName}${sub ? ' / ' + sub : ''}` : ''}${animal ? `\n动物：${animal}` : ''}${productName ? `\n（这是「${productName}」的产品素材，产品外观以用户描述为准）` : ''}` }
+  ]);
+  return { prompt: out.trim().replace(/^["“]|["”]$/g, ''), mock: false };
+}
+
+// 文生视频：直接按提示词生成（异步任务）。wan2.7 用 resolution + ratio，更早的模型用 size
+export async function submitT2V(cfg, { prompt, duration, resolution, seed }) {
+  if (!cfg.apiKey) return { taskId: 'mock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mock: true };
+  const model = cfg.t2vModel || 'wan2.7-t2v', res = resolution || '720P';
+  const size = res === '1080P' ? '1080*1920' : res === '480P' ? '480*832' : '720*1280';
+  const parameters = model.startsWith('wan2.7') ? { resolution: res, ratio: '9:16' } : { size };
+  const r = await call(cfg, 'POST', '/api/v1/services/aigc/video-generation/video-synthesis', {
+    model, input: { prompt, negative_prompt: NEGATIVE },
+    parameters: { ...parameters, duration, prompt_extend: true, watermark: false, ...(seed ? { seed: seed % 2147483647 } : {}) }
+  }, { 'X-DashScope-Async': 'enable' });
+  const taskId = r?.output?.task_id;
+  if (!taskId) throw new Error('文生视频没有返回任务号：' + JSON.stringify(r).slice(0, 200));
+  return { taskId, mock: false };
+}
+
 // 2. 文生图出首帧（wan2.6-t2i 同步调用），存成 jpg
 export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
   if (!cfg.apiKey) {
@@ -84,6 +114,11 @@ export async function submitVideo(cfg, { frameJpg, motion, duration }) {
 export async function checkVideo(cfg, scene, outMp4) {
   if (scene.taskId.startsWith('mock_')) {
     if (Date.now() - scene.submittedAt < 6000) return { status: 'RUNNING' };
+    if (!scene.frameAbs || !fs.existsSync(scene.frameAbs)) {
+      // 模拟文生视频：一段流动的色块
+      await run(cfg.ffmpeg, ['-y', '-f', 'lavfi', '-i', `gradients=s=720x1280:n=4:seed=${Date.now() % 100000}:speed=0.02:r=30`, '-t', String(scene.duration), '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', outMp4]);
+      return { status: 'SUCCEEDED' };
+    }
     const frames = Math.round(scene.duration * 30);
     await run(cfg.ffmpeg, ['-y', '-loop', '1', '-i', scene.frameAbs, '-t', String(scene.duration), '-vf',
       `scale=1134:2016,zoompan=z='min(1+0.1*on/${frames},1.1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=720x1280:fps=30`,

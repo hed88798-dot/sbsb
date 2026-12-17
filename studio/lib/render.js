@@ -222,35 +222,8 @@ export async function probeMaterial(cfg, file) {
     dur = await duration(cfg, full);
     if (!(await hasStream(cfg, full, 'video'))) throw new Error('这个文件里没有画面');
     await run(cfg.ffmpeg, ['-y', '-ss', Math.min(1, dur / 2).toFixed(2), '-i', full, '-frames:v', '1', '-vf', 'scale=360:-2', path.join(MEDIA, thumb)]);
-    if (dur > 12) cuts = await sceneCuts(cfg, full, dur);
   } else {
     await run(cfg.ffmpeg, ['-y', '-i', full, '-vf', 'scale=360:-2', path.join(MEDIA, thumb)]);
   }
   return { type: isImage ? 'image' : 'video', duration: Math.round(dur * 10) / 10, thumb, orient: w > h ? 'h' : 'v', width: w || 0, height: h || 0, cuts };
-}
-
-// 镜头切换点。切出来的每段不短于 3 秒；没有明显切换的长镜头，每 15 秒左右切一刀
-async function sceneCuts(cfg, full, dur) {
-  let times = [];
-  try {
-    const { spawn } = await import('node:child_process');
-    const err = await new Promise((resolve) => {
-      const p = spawn(cfg.ffmpeg, ['-hide_banner', '-i', full, '-an', '-vf', "scale=160:-2,select='gt(scene,0.35)',showinfo", '-f', 'null', '-']);
-      let e = ''; p.stderr.on('data', d => { e += d; }); p.on('close', () => resolve(e)); p.on('error', () => resolve(''));
-    });
-    times = [...err.matchAll(/pts_time:([\d.]+)/g)].map(m => +m[1]);
-  } catch {}
-  const pts = [0];
-  for (const t of times) if (t - pts[pts.length - 1] >= 3 && dur - t >= 3) pts.push(t);
-  const out = [];
-  for (let k = 0; k < pts.length; k++) {
-    const a = pts[k], b = k + 1 < pts.length ? pts[k + 1] : dur;
-    const n = Math.max(1, Math.round((b - a) / 15));
-    for (let j = 0; j < n; j++) out.push(Math.round((a + (b - a) * j / n) * 10) / 10);
-  }
-  return out.length > 1 ? out : [];
-}
-
-export async function clipThumb(cfg, file, at, out) {
-  await run(cfg.ffmpeg, ['-y', '-ss', at.toFixed(2), '-i', path.join(MEDIA, file), '-frames:v', '1', '-vf', 'scale=360:-2', path.join(MEDIA, out)]);
 }
