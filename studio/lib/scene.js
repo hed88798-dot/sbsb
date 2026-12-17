@@ -109,6 +109,13 @@ export async function submitVideo(cfg, { frameJpg, motion, duration, resolution 
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
+// 数字人底片：人物照（+ 产品图）当参考图，按写好的提示词生成一段人对着镜头的视频
+export async function submitVideoRefs(cfg, { imageFiles, prompt, duration, resolution }) {
+  if (videoMock(cfg)) return { taskId: 'mock_' + Date.now() + Math.random().toString(36).slice(2, 5), mock: true };
+  const r = await h3.submit(cfg, 'i2v', { prompt, duration, imageFiles, resolution });
+  return { taskId: r.taskId, mock: false, seconds: r.seconds };
+}
+
 // 4. 查任务。完成后把视频下载到本地
 export async function checkVideo(cfg, scene, outMp4) {
   if (scene.taskId.startsWith('mock_')) {

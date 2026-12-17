@@ -152,3 +152,18 @@
 #sPresenterWrap{min-width:240px}
 .srow.av .sth{outline:2px solid var(--pine);outline-offset:-2px}
 .avtag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--pine);color:#fff;margin-left:6px}
+
+/* v2.9 数字人资产库 */
+.pcard { cursor: pointer; }
+.pcard.on { outline: 2px solid var(--ink, #222); outline-offset: -2px; }
+.gcbox { margin-top: 12px; padding: 14px; border: 1px dashed var(--line, #ddd); border-radius: 8px; }
+.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.ccard { border: 1px solid var(--line, #ddd); border-radius: 8px; overflow: hidden; background: var(--card, #fff); font-size: 13px; }
+.ccard .in { padding: 8px 10px; }
+.ccard .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.ccard .chip { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--bg2, #f2f2f2); }
+.cvid { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 300px; object-fit: cover; background: #222; }
+.cvid.wait { display: flex; align-items: center; justify-content: center; color: #ddd; font-size: 12px; padding: 12px; text-align: center; }
+.cvid.wait.bad { color: #f4b4a4; }
+.cedit { display: grid; gap: 6px; margin-top: 6px; }
+.cedit input, .cedit select { font-size: 12px; padding: 4px 6px; }

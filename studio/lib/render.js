@@ -5,6 +5,8 @@ import { run, duration, hasStream } from './ff.js';
 import { tts } from './ai.js';
 import { MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR } from './store.js';
 import { MAX_CHUNK, hashFiles } from './avatar.js';
+import { MAX_PIECE, prepareBase, ENGINES, isMock as lipMock } from './lipsync.js';
+import { roleKey } from './taxonomy.js';
 
 const PAD = 0.25; // 每句话后面留一点停顿（秒）
 
@@ -169,18 +171,42 @@ export function avatarSegments(job) {
   return [];
 }
 
-// 连续的数字人句子拼成一段音频，超过 18 秒就切开；每片记下它覆盖哪几句、各从哪儿到哪儿
+// 给一串连续的数字人句子挑底片：分镜里指定了就用指定的；否则按句子作用挑「适合讲这个」的底片，
+// 手拿产品的底片只给讲产品、用法的句子；同一条视频里尽量换着用
+export function pickClip(clips, segs, used = {}) {
+  if (!clips.length) return null;
+  const want = segs.find(s => s.clipId)?.clipId;
+  if (want) { const c = clips.find(x => x.id === want); if (c) return c; }
+  const rk = roleKey(segs[0].role), roleName = segs[0].role;
+  const prodish = ['product', 'usage'].includes(rk);
+  const score = c => ((c.uses || []).includes(roleName) ? 6 : 0) + (c.action === '手拿产品' ? (prodish ? 5 : -8) : 0) - (used[c.id] || 0) * 3 + ((c.id.charCodeAt(c.id.length - 1) % 7) * 0.01);
+  return [...clips].sort((a, b) => score(b) - score(a))[0];
+}
+
+// 连续的数字人句子拼成一段音频；每片记下它覆盖哪几句、各从哪儿到哪儿。
+// 有审核过的底片：用「底片 + 改口型」，一段最长 60 秒，换底片的地方断开；没有底片：用照片让 H3 现生成，一段最长 14 秒
 async function planPieces(cfg, job, avIdx, dir, presenter) {
+  const clips = (presenter.clips || []).filter(c => c.status === 'ok');
+  // 改口型的引擎没填 Key 时不能假装生成：有别的 Key（真要出片）就退回用照片现生成；一个 Key 都没有才是演示模式
+  const lipReady = !lipMock(cfg) || (!cfg.apiKey && !cfg.autodlToken);
+  const clipMode = clips.length > 0 && !!ENGINES[cfg.lipEngine || 'latentsync'] && lipReady;
+  if (clips.length && !lipReady) job.notes = [...new Set([...(job.notes || []), `形象有底片，但「${ENGINES[cfg.lipEngine || 'latentsync']}」还没填 Key，这次用照片现生成`])];
+  const maxLen = clipMode ? MAX_PIECE : MAX_CHUNK;
   const runs = [];
-  for (const i of avIdx) { const r = runs[runs.length - 1]; if (r && r[r.length - 1] === i - 1) r.push(i); else runs.push([i]); }
-  const pieces = [];
+  // 连着的句子用同一段底片；指定的底片不同、或者从「讲知识」转到「讲产品、用法」（要换手拿产品的底片）时断开
+  const prodish = i => ['product', 'usage'].includes(roleKey(job.segments[i].role));
+  const sameRun = (a, b) => (job.segments[a].clipId || '') === (job.segments[b].clipId || '') && (!clipMode || job.segments[b].clipId || prodish(a) === prodish(b));
+  for (const i of avIdx) { const r = runs[runs.length - 1]; if (r && r[r.length - 1] === i - 1 && sameRun(r[r.length - 1], i)) r.push(i); else runs.push([i]); }
+  const pieces = [], used = {};
   for (const r of runs) {
+    const clip = clipMode ? pickClip(clips, r.map(i => job.segments[i]), used) : null;
+    if (clip) used[clip.id] = (used[clip.id] || 0) + 1;
     let cur = [], curDur = 0;
-    const flush = () => { if (cur.length) pieces.push({ spans: cur, dur: curDur }); cur = []; curDur = 0; };
+    const flush = () => { if (cur.length) pieces.push({ spans: cur, dur: curDur, clipId: clip?.id || null }); cur = []; curDur = 0; };
     for (const i of r) {
       const d = job.segAudio[i].dur;
-      if (d <= MAX_CHUNK) { if (curDur + d > MAX_CHUNK) flush(); cur.push({ seg: i, from: 0, len: d }); curDur += d; }
-      else { flush(); for (let from = 0; from < d - 0.05; from += MAX_CHUNK) { const len = Math.min(MAX_CHUNK, d - from); pieces.push({ spans: [{ seg: i, from, len }], dur: len }); } }
+      if (d <= maxLen) { if (curDur + d > maxLen) flush(); cur.push({ seg: i, from: 0, len: d }); curDur += d; }
+      else { flush(); for (let from = 0; from < d - 0.05; from += maxLen) { const len = Math.min(maxLen, d - from); pieces.push({ spans: [{ seg: i, from, len }], dur: len, clipId: clip?.id || null }); } }
     }
     flush();
   }
@@ -188,7 +214,14 @@ async function planPieces(cfg, job, avIdx, dir, presenter) {
     const out = path.join(dir, `av${k}.mp3`);
     const inputs = p.spans.flatMap(sp => ['-ss', sp.from.toFixed(3), '-t', sp.len.toFixed(3), '-i', path.join(dir, job.segAudio[sp.seg].file)]);
     await run(cfg.ffmpeg, ['-y', ...inputs, '-filter_complex', `${p.spans.map((_, j) => `[${j}:a]`).join('')}concat=n=${p.spans.length}:v=0:a=1[a]`, '-map', '[a]', '-ar', '24000', '-ac', '1', '-b:a', '128k', out]);
-    Object.assign(p, { audio: path.basename(out), key: `${hashFiles(presenter.imageAbs, out)}_${cfg.avatarResolution || '480P'}`, status: 'new' });
+    if (p.clipId) {
+      const clip = clips.find(c => c.id === p.clipId);
+      const base = path.join(dir, `avb${k}.mp4`);
+      await prepareBase(cfg, clip.abs, p.dur + 0.3, base);
+      Object.assign(p, { mode: 'clip', audio: path.basename(out), base: path.basename(base), engine: cfg.lipEngine || 'latentsync', key: `${hashFiles(clip.abs, out)}_${cfg.lipEngine || 'latentsync'}`, status: 'new' });
+    } else {
+      Object.assign(p, { mode: 'photo', audio: path.basename(out), key: `${hashFiles(presenter.imageAbs, out)}_${cfg.avatarResolution || '480P'}`, status: 'new' });
+    }
   }
   return pieces;
 }

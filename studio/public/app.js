@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.8.2';
+const APP_VERSION = '2.9.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -17,7 +17,7 @@ const PAGES = {
   data: ['数据复盘', '把各平台的数据导进来，看哪类视频效果好，下一批照着调'],
   gen: ['AI 生成素材', '写一句想要什么画面，AI 润色提示词后生成视频素材，生成好的放进素材库'],
   voices: ['音色库', '管理配音用的音色：系统音色、复刻自己的声音'],
-  people: ['数字人形象', '数字人出镜用的形象照片，每个都要有本人授权'],
+  people: ['数字人资产库', '每个形象一张照片 + 很多段底片（不同场景、姿势、手拿产品），出片时挑底片改口型'],
   batch: ['批量生产', '一次出一批：文案可以用企业自己的、仿写参考文案、或让 AI 按产品资料写'],
   studio: ['单条精做', '一条一条细改：文案 → 分镜 → 声音 → 生成'],
   videos: ['成片', '合成好的视频；需要审看的先看一遍再发'],
@@ -85,7 +85,7 @@ function renderAll() {
   const fp = $('#fProduct').value; $('#fProduct').innerHTML = '<option value="">全部产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join(''); $('#fProduct').value = fp;
   const vo = voiceOpts();
   for (const id of ['sVoice', 'setVoice', 'vDefault']) { const el = $('#' + id), keep = el.value; el.innerHTML = vo; el.value = (id === 'sVoice' && keep && voiceById(keep)) ? keep : c.voice; }
-  const po = S.presenters.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('') || '<option value="">还没有形象，先去「数字人形象」添加</option>';
+  const po = S.presenters.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('') || '<option value="">还没有形象，先去「数字人资产库」添加</option>';
   for (const id of ['bPresenter', 'sPresenter']) { const el = $('#' + id), keep = el.value; el.innerHTML = po; if (keep && S.presenters.some(p => p.id === keep)) el.value = keep; }
   $('#nPend').textContent = S.pendingData || '';
   renderVoices(); renderPeople(); renderAvatarNote();
@@ -204,12 +204,22 @@ $('#sAvatar').addEventListener('segchange', () => { renderAvatarNote(); if (SD.s
 // 换了数字人形象：配音换成这个形象绑定的默认音色
 $('#sPresenter').onchange = () => { const pr = S.presenters.find(p => p.id === $('#sPresenter').value); if (pr?.voice && segVal('sAvatar') !== 'none' && voiceById(pr.voice)) { $('#sVoice').value = pr.voice; toast(`配音换成了这个形象的默认音色：${voiceById(pr.voice).name}`); } renderAvatarNote(); if (SD.segments.length) renderShots(); };
 const avatarSecs = () => { const m = segVal('sAvatar'); return Math.round(SD.segments.filter(s => isAv(s, m)).reduce((a, s) => a + segSecs(s), 0)); };
+// 数字人这部分要花多少钱、等多久：形象有能用的底片且填了改口型的 Key → 底片改口型；否则用照片现生成
+function avatarCost(pid, secs) {
+  const lipKey = S.config.lipEngine === 'retalk' ? S.config.hasKey : S.config.hasWavespeed, anyKey = S.config.hasKey || S.config.hasAutodl;
+  const n = pid && (lipKey || !anyKey) ? presenterClips(pid, 'ok').length : 0;
+  return n ? `用底片改口型（${n} 段可选），费用约 ¥${(secs * (S.config.prices?.lipPerSec ?? 0.072)).toFixed(2)}，一般几分钟`
+    : `用照片现生成，费用约 ¥${(secs * (S.config.prices?.h3PerSec || 0.04)).toFixed(2)}，要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟`;
+}
 function renderAvatarNote() {
   const m = segVal('sAvatar'), secs = avatarSecs();
   $('#sPresenterWrap').classList.toggle('hide', m === 'none');
   const how = { none: '只用素材画面混剪，不用数字人。', mix: '在下面的分镜表里，每个镜头可以切换「数字人 / 素材」。默认开头一句、讲产品和用法的、结尾引导下单的镜头用数字人，其余用素材。连在一起的数字人镜头会合成一段生成，口型更连贯。', full: '每一句都由数字人出镜讲，不用素材画面。' }[m];
   const pr = S.presenters.find(p => p.id === $('#sPresenter').value);
-  $('#sAvatarNote').textContent = how + (m === 'none' ? '' : !S.presenters.length ? ' 还没有数字人形象，先去「数字人形象」里添加。' : ` 数字人出镜约 ${secs} 秒，费用约 ¥${(secs * (S.config.prices?.h3PerSec || 0.04)).toFixed(2)}，要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟。${pr && !pr.voice ? '（这个形象还没绑定默认音色，可以在「数字人形象」里设置）' : ''}`);
+  const lipKey = S.config.lipEngine === 'retalk' ? S.config.hasKey : S.config.hasWavespeed, anyKey = S.config.hasKey || S.config.hasAutodl;
+  const nClips = pr && (lipKey || !anyKey) ? presenterClips(pr.id, 'ok').length : 0;
+  const cost = nClips ? `用 ${nClips} 段底片改口型，数字人出镜约 ${secs} 秒，费用约 ¥${(secs * (S.config.prices?.lipPerSec ?? 0.072)).toFixed(2)}，一般几分钟。` : `这个形象还没有能用的底片，会用照片现生成：数字人出镜约 ${secs} 秒，费用约 ¥${(secs * (S.config.prices?.h3PerSec || 0.04)).toFixed(2)}，要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟。${pr && presenterClips(pr.id, 'ok').length ? '（这个形象有底片，但设置里还没填改口型的 Key，所以用不上）' : '先去「数字人资产库」加几段底片会更快更省。'}`;
+  $('#sAvatarNote').textContent = how + (m === 'none' ? '' : !S.presenters.length ? ' 还没有数字人形象，先去「数字人资产库」里添加。' : ' ' + cost + (pr && !pr.voice ? '（这个形象还没绑定默认音色，可以在「数字人资产库」里设置）' : ''));
 }
 
 $('#bGen').onclick = async () => {
@@ -220,7 +230,7 @@ $('#bGen').onclick = async () => {
   const params = { ...copyBody(CB), productId: $('#bProduct').value, nature: $('#bNature [aria-pressed="true"]').dataset.n, band: segVal('bBand'), count: +segVal('bCount'), accountIds,
     voices: $$('[data-bvoice]:checked').map(c => c.dataset.bvoice), avatarMode: segVal('bAvatar'), presenterId: $('#bPresenter').value, pref: BPREF ? { hook: BPREF.hook, avatar: BPREF.avatar, voice: BPREF.voice } : null };
   if (!params.voices.length) params.voices = [S.config.voice];
-  if (params.avatarMode !== 'none' && !S.presenters.length) return toast('还没有数字人形象，先去「数字人形象」里添加');
+  if (params.avatarMode !== 'none' && !S.presenters.length) return toast('还没有数字人形象，先去「数字人资产库」里添加');
   const b = $('#bGen'); b.disabled = true; const old = b.textContent; b.textContent = CB.mode === 'own' ? '正在分段、检查、配画面…' : 'AI 正在写文案、配画面…';
   try {
     const r = await api('POST', '/api/batch', params);
@@ -237,11 +247,13 @@ $('#bGen').onclick = async () => {
 const shotNote = (ai, note) => `<div class="small muted" style="margin-bottom:8px">${ai ? 'AI 先读了整篇文案，按意思切成镜头、写了每个镜头要什么画面，再读素材档案挑的素材。' : S.config.hasKey ? '按规则配的画面（设置里选了「按规则」）。' : '模拟模式：按句子切镜头、按分类和关键词配画面；填 Key 后由 AI 读全文出分镜、读素材档案挑素材。'}${note ? `<span style="color:var(--amber)"> ${esc(note)}</span>` : ''}</div>`;
 function shotRow(s, key, k, n, mode = 'none', presenterId = '') {
   const av = isAv(s, mode), pr = S.presenters.find(p => p.id === presenterId), m = mat(s.materialId);
-  const thumb = av && pr ? `background-image:url('/avatar/${encodeURIComponent(pr.thumb)}')` : m ? `background-image:url('${thumbUrl(m)}')` : '';
+  const okClips = pr ? presenterClips(pr.id, 'ok') : [], clip = okClips.find(c => c.id === s.clipId);
+  const thumb = av && pr ? `background-image:url('/avatar/${encodeURIComponent(clip ? clip.thumb : pr.thumb)}')` : m ? `background-image:url('${thumbUrl(m)}')` : '';
+  const clipSel = av && pr ? (okClips.length ? `<label class="small" style="display:block;margin-top:4px">用哪段底片 <select data-shotclip style="font-size:12px;padding:2px 6px;width:auto"><option value="">自动挑（按这句讲什么）</option>${okClips.map(c => `<option value="${c.id}" ${c.id === s.clipId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : `<div class="small" style="color:var(--amber);margin-top:4px">这个形象还没有能用的底片，会用照片现生成（慢一些）。可以去「数字人资产库」加底片。</div>`) : '';
   const avBtn = mode === 'mix' || mode === 'ends' ? `<button class="btn tiny ${av ? 'primary' : ''}" data-sa="av">${av ? '数字人 ✓' : '改用数字人'}</button>` : '';
   if (av) return `<div class="srow av" data-shot="${key}"><div class="sth" style="${thumb}">${pr ? '' : '数字人'}</div>
     <div><span class="role">${esc(s.role)}</span>${esc(s.text)}<span class="avtag">数字人出镜</span><span class="small muted"> · 约 ${Math.max(1, Math.round(s.text.length / 4.5))} 秒</span>
-      <div class="shot-meta"><div class="muted">${pr ? `${esc(pr.name)} 对着镜头讲这句` : '还没选数字人形象'}${mode === 'mix' || mode === 'ends' ? '，不用素材画面。想换回素材画面，点右边的按钮。' : '（纯数字人口播）'}</div></div></div>
+      <div class="shot-meta"><div class="muted">${pr ? `${esc(pr.name)} 对着镜头讲这句` : '还没选数字人形象'}${mode === 'mix' || mode === 'ends' ? '，不用素材画面。想换回素材画面，点右边的按钮。' : '（纯数字人口播）'}</div>${clipSel}</div></div>
     <div class="row" style="flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;max-width:200px">${mode === 'mix' || mode === 'ends' ? '<button class="btn tiny" data-sa="av">改用素材</button>' : ''}${s.text.length >= 10 ? '<button class="btn tiny" data-sa="split">拆成两个</button>' : ''}${k < n - 1 ? '<button class="btn tiny" data-sa="merge">和下一个合并</button>' : ''}</div></div>`;
   return `<div class="srow" data-shot="${key}"><div class="sth" style="${thumb}">${m ? '' : '纯色底'}</div>
     <div><span class="role">${esc(s.role)}</span>${esc(s.text)}<span class="small muted"> · 约 ${Math.max(1, Math.round(s.text.length / 4.5))} 秒</span>
@@ -261,6 +273,11 @@ function shotCtx(key) {
   if (p[0] === 'b') { const i = +p[1], it = BT.items[i], k = +p[2]; return { segs: it.segments, k, productId: BT.params.productId, account: it.account, done: () => replan(i, { keepShots: true }), redraw: () => renderBatchResult(), gap: () => batchGap(it, k) }; }
   const k = +p[1]; return { segs: SD.segments, k, productId: $('#sProduct').value, account: $('#sAccount').value, done: async () => renderShots(), redraw: () => renderShots(), gap: () => singleGap(k) };
 }
+document.addEventListener('change', e => {
+  const t = e.target.closest('[data-shotclip]'); if (!t) return;
+  const c = shotCtx(t.closest('[data-shot]').dataset.shot); c.segs[c.k].clipId = t.value || null; c.redraw();
+});
+function presenterClips(pid, status) { return (S.clips || []).filter(c => c.presenterId === pid && (!status || c.status === status)); }
 async function onShotAction(e) {
   const b = e.target.closest('[data-sa]'), host = b.closest('[data-shot]'), c = shotCtx(host.dataset.shot), s = c.segs[c.k], act = b.dataset.sa;
   const repick = (seg, j) => api('POST', '/api/pick', { segment: seg, productId: c.productId, account: c.account, used: c.segs.filter((x, q) => q !== j && x.materialId).map(x => x.materialId) });
@@ -493,8 +510,8 @@ $('#toStep4').onclick = () => goStep(4);
 $('#sListen').onclick = async () => { $('#sListenMsg').textContent = '生成中…'; try { const r = await api('POST', '/api/voices/preview', { text: SD.segments[0]?.text || SD.paragraphs[0]?.text || '你好', id: $('#sVoice').value }); if (r.note) toast(r.note); $('#sAudio').src = r.url; $('#sAudio').classList.remove('hide'); $('#sAudio').play(); $('#sListenMsg').textContent = ''; } catch (e) { $('#sListenMsg').textContent = e.message; } };
 function renderSummary() {
   const text = SD.paragraphs.map(p => p.text).join(''), n = text.replace(/\s/g, '').length;
-  const withM = SD.segments.filter(s => s.materialId).length, reds = SD.checks.filter(c => c.level === 'red');
-  $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（素材 ${withM} 个，纯色底 ${SD.segments.length - withM} 个）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(voiceById($('#sVoice').value)?.name || '')}，费用约 ¥${(n * 2 / 10000 * 0.8).toFixed(3)}</td></tr>${segVal('sAvatar') !== 'none' ? `<tr><td>数字人</td><td>${esc(S.presenters.find(p => p.id === $('#sPresenter').value)?.name || '未选')} · ${AVATAR[segVal('sAvatar')]}，约 ${avatarSecs()} 秒，费用约 ¥${(avatarSecs() * S.config.prices.h3PerSec).toFixed(2)}；要等 ${Math.ceil(avatarSecs() / 14) * 2}–${Math.ceil(avatarSecs() / 14) * 6} 分钟</td></tr>` : ''}</tbody></table>` +
+  const am = segVal('sAvatar'), nAv = SD.segments.filter(s => isAv(s, am)).length, withM = SD.segments.filter(s => !isAv(s, am) && s.materialId).length, reds = SD.checks.filter(c => c.level === 'red');
+  $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（${nAv ? `数字人 ${nAv} 个，` : ''}素材 ${withM} 个${SD.segments.length - nAv - withM ? `，纯色底 ${SD.segments.length - nAv - withM} 个` : ''}）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(voiceById($('#sVoice').value)?.name || '')}，费用约 ¥${(n * 2 / 10000 * 0.8).toFixed(3)}</td></tr>${segVal('sAvatar') !== 'none' ? `<tr><td>数字人</td><td>${esc(S.presenters.find(p => p.id === $('#sPresenter').value)?.name || '未选')} · ${AVATAR[segVal('sAvatar')]}，约 ${avatarSecs()} 秒，${avatarCost($('#sPresenter').value, avatarSecs())}</td></tr>` : ''}</tbody></table>` +
     (reds.length ? `<ul class="ck-list" style="margin-top:10px">${reds.map(c => `<li class="red">${esc(c.title)}</li>`).join('')}</ul><label class="row small" style="margin-top:6px"><input type="checkbox" id="sRiskOk" style="width:auto">我知道有上面这些风险，仍然出片（会记录这次确认）</label>` : '<div class="small" style="color:var(--pine);margin-top:8px">发布前检查没有高风险。</div>');
   if (!$('#sTitle').value) { const p = S.products.find(x => x.id === $('#sProduct').value); $('#sTitle').value = (p?.short || '') + (SD.paragraphs[0]?.text || '').slice(0, 12); }
 }
@@ -534,7 +551,7 @@ function renderVideos() {
     const media = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls preload="metadata" playsinline></video>`
       : `<div class="ph">${j.status === 'failed' ? `<span>合成失败</span><span class="small" style="padding:0 10px;text-align:center">${esc(String(j.error || '').slice(0, 80))}</span><button class="btn tiny primary" data-retry="${j.id}">重新合成</button>` : `<span>${esc(j.step || '排队中')}</span><div class="pbar"><i style="width:${j.progress || 0}%"></i></div>${j.status === 'avatar' ? '<span class="small">可以关掉页面，好了会自动合成</span>' : ''}`}</div>`;
     const rvTag = j.review === 'pending' ? '<span class="flag a">待审看</span>' : j.review === 'passed' ? '<span class="flag g">已审看</span>' : j.review === 'returned' ? '<span class="flag r">已退回</span>' : '';
-    return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
+    return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}${(j.notes || []).map(n => `<div class="small" style="color:var(--amber)">${esc(n)}</div>`).join('')}
       ${j.status === 'done' ? videoExtra(j) : ''}
       <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a><button class="btn tiny" data-pub="${j.id}">${j.publish ? '改发布' : '登记发布'}</button><button class="btn tiny" data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
   }).join('') : '<div class="empty" style="grid-column:1/-1">还没有成片。去「批量生产」或「单条精做」出第一条。</div>';
@@ -632,7 +649,7 @@ function renderAssets() {
     <div class="kpi"><small>产品图</small><b>${ok.filter(m => m.cat === 'product').length} 张</b><span class="small muted">讲产品、用法的镜头默认用它当首帧</span></div>
     <div class="kpi"><small>当过首帧</small><b>${ok.filter(m => S.materials.some(x => x.fromImage === m.id)).length} 张</b><span class="small muted">生成过视频的图片</span></div>` : `<div class="kpi"><small>可用视频</small><b>${ok.length} 段</b><span class="small muted">已分好类、出片时会用到</span></div>
     <div class="kpi"><small>待整理</small><b style="color:${pend.length ? 'var(--amber)' : 'inherit'}">${pend.length} 段</b><span class="small muted">打好分类才会被用来出片</span></div>
-    <div class="kpi"><small>最缺的</small><b>${gap ? esc(gap.sub || gap.catName) + (gap.animal ? ' · ' + gap.animal : '') : '暂时不缺'}</b><span class="small muted">${gap ? `近 14 天用了 ${gap.used} 次，只有 ${gap.have} 段` : '按最近 14 天的使用情况算'}</span></div>
+    <div class="kpi"><small>最缺的</small><b>${gap ? esc(gap.sub || gap.catName) + (gap.animal ? ' · ' + gap.animal : '') : ok.length < 20 ? '什么都缺' : '暂时不缺'}</b><span class="small muted">${gap ? `近 14 天用了 ${gap.used} 次，只有 ${gap.have} 段` : ok.length < 20 ? `只有 ${ok.length} 段能用的视频，建议每个常用分类至少 5 段` : '按最近 14 天的使用情况算'}</span></div>
     <div class="kpi"><small>近 7 天用过</small><b>${ok.filter(m => (u[m.id]?.days ?? 99) < 7).length} 段</b><span class="small muted">同一账号会尽量避开</span></div>`;
   if (LT === 'image') $('#aKpis').innerHTML = $('#aKpis').innerHTML.split('<div class="kpi"><small>最缺的</small>')[0];
   const cnt = (c, s) => ok.filter(m => m.cat === c && (s === undefined || m.sub === s)).length;
@@ -701,7 +718,7 @@ function profileFields(m, wide) {
     <label><span>授权说明</span><input type="text" data-f="license" value="${esc(m.license || '')}" placeholder="如 出镜人已签授权"></label>
   </div>`;
 }
-const fileInfo = m => [m.type === 'video' ? `${m.duration} 秒` : '图片', m.width ? `${m.width}×${m.height}` : '', m.fps ? `${m.fps} 帧` : '', m.size ? `${(m.size / 1048576).toFixed(1)} MB` : '', m.orient === 'h' ? '横屏' : '竖屏'].filter(Boolean).join(' · ');
+const fileInfo = m => [m.type === 'video' ? `${m.duration} 秒` : '图片', m.width ? `${m.width}×${m.height}` : '', m.fps ? `${m.fps} 帧` : '', m.size ? `${(m.size / 1048576).toFixed(1)} MB` : '', m.width && m.height && Math.abs(m.width - m.height) / Math.max(m.width, m.height) < 0.1 ? '方形' : m.orient === 'h' ? (m.type === 'video' ? '横屏（出片会裁成竖屏）' : '横图') : (m.type === 'video' ? '竖屏' : '竖图')].filter(Boolean).join(' · ');
 const thumbBox = m => { const vid = m.type === 'video' ? `/media/${encodeURIComponent(m.file)}#t=${(m.clipStart || 0).toFixed(1)},${((m.clipStart || 0) + (m.duration || 0)).toFixed(1)}` : ''; return `<div class="mcard mini"><div class="pic" ${vid ? `data-vid="${vid}"` : ''} style="background-image:url('${thumbUrl(m)}')"></div></div>`; };
 // 改一个字段就存一次
 async function saveField(id, el) {
@@ -835,6 +852,8 @@ function renderSettings() {
   $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
   $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
   $('#setFrameModel').value = c.frameModel || 'MiniMax-H3-Image'; $('#setPFrame').value = c.prices.frame;
+  $('#setLipEngine').innerHTML = Object.entries(c.lipEngines || {}).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''); $('#setLipEngine').value = c.lipEngine; $('#setPLip').value = c.prices.lipPerSec;
+  $('#setWavespeed').value = ''; $('#setWavespeed').placeholder = c.wavespeedKey || '粘贴 Key（不用加 Bearer）';
   $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
   const opts = sel => S.cats.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.name}</option>`).join('');
@@ -842,12 +861,13 @@ function renderSettings() {
 }
 async function saveCfg() {
   const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value, lipPerSec: $('#setPLip').value }, lipEngine: $('#setLipEngine').value, wavespeedKey: $('#setWavespeed').value, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
 $('#btnClearKey').onclick = async () => { if (!confirm('清除 API Key？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
 $('#btnClearMinimax').onclick = async () => { if (!confirm('清除 MiniMax Key？')) return; await api('POST', '/api/config', { clearMinimax: true }); refresh(); };
+$('#btnClearWavespeed').onclick = async () => { if (!confirm('清除 WaveSpeed Key？')) return; await api('POST', '/api/config', { clearWavespeed: true }); refresh(); };
 $('#btnClearAutodl').onclick = async () => { if (!confirm('清除 AutoDL 令牌？')) return; await api('POST', '/api/config', { clearAutodl: true }); refresh(); };
 $('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案接口正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
 $('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); $('#testOut').textContent = '配音接口正常'; } catch (e) { $('#testOut').textContent = e.message; } };
@@ -1200,14 +1220,112 @@ $('#aAdd').onclick = async () => { try { await api('POST', '/api/voices/add', { 
 /* =========================================================
    数字人形象
    ========================================================= */
-$('#pGrid').addEventListener('change', async e => { const t = e.target.closest('[data-pvoice]'); if (!t) return; try { await api('POST', '/api/presenters/update', { id: t.dataset.pvoice, voice: t.value }); toast(t.value ? '已绑定默认音色：用这个形象出片时，配音默认用它' : '已取消绑定'); refresh(); } catch (err) { toast(err.message, 5000); } });
+let PD = { id: null, filter: 'ok' };
+const CLIP_ST = { generating: '生成中', review: '待审核', ok: '能用', off: '停用', failed: '生成失败' };
 function renderPeople() {
-  $('#pGrid').innerHTML = S.presenters.map(p => `<div class="mcard"><div class="pic" style="background-image:url('/avatar/${encodeURIComponent(p.thumb)}')"></div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div>${esc(p.note || '')}</div><label class="small" style="display:block;margin-top:6px">默认音色<select data-pvoice="${p.id}" style="font-size:12px;padding:3px 6px;margin-top:2px"><option value="">不绑定</option>${okVoices().map(v => `<option value="${v.id}" ${v.id === p.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label><div class="small muted">授权确认于 ${new Date(p.consent.at).toLocaleDateString('zh-CN')}</div>${p.wasLandscape ? '<div style="color:var(--amber)">原图是横的，已裁成竖屏，看一下人物是否完整</div>' : ''}<div class="row" style="margin-top:6px"><button class="btn tiny" data-pren="${p.id}">改名</button><button class="btn tiny" data-pdel="${p.id}">删除</button></div></div></div>`).join('') || '<div class="empty" style="grid-column:1/-1">还没有数字人形象。在下面上传一张正面半身照。</div>';
+  if (PD.id && !S.presenters.some(p => p.id === PD.id)) PD.id = null;
+  if (!PD.id && S.presenters.length) PD.id = S.presenters[0].id;
+  $('#pGrid').innerHTML = S.presenters.map(p => {
+    const cs = presenterClips(p.id), ok = cs.filter(c => c.status === 'ok').length, rv = cs.filter(c => c.status === 'review').length, gen = cs.filter(c => c.status === 'generating').length;
+    return `<div class="mcard pcard ${p.id === PD.id ? 'on' : ''}" data-popen="${p.id}"><div class="pic" style="background-image:url('/avatar/${encodeURIComponent(p.thumb)}')"></div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div class="small">${ok} 段能用的底片${rv ? ` · <span style="color:var(--amber)">${rv} 段待审核</span>` : ''}${gen ? ` · ${gen} 段生成中` : ''}</div><div class="small muted">${esc(p.note || '')}</div></div></div>`;
+  }).join('') || '<div class="empty" style="grid-column:1/-1">还没有数字人形象。在下面上传一张正面半身照建一个。</div>';
+  renderPresenterDetail();
 }
-$('#pGrid').addEventListener('click', async e => {
-  const b = e.target.closest('button'); if (!b) return;
+function renderPresenterDetail() {
+  const p = S.presenters.find(x => x.id === PD.id);
+  $('#pDetail').classList.toggle('hide', !p); if (!p) return;
+  $('#pdTitle').textContent = p.name + ' 的底片';
+  $('#pdSub').innerHTML = `授权确认于 ${new Date(p.consent.at).toLocaleDateString('zh-CN')}${p.wasLandscape ? ' · <span style="color:var(--amber)">原图是横的，已裁成竖屏，看一下人物是否完整</span>' : ''}
+    · 默认音色 <select data-pvoice="${p.id}" style="font-size:12px;padding:2px 6px;width:auto"><option value="">不绑定</option>${okVoices().map(v => `<option value="${v.id}" ${v.id === p.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+    <button class="btn tiny" data-pren="${p.id}">改名</button> <button class="btn tiny" data-pdel="${p.id}">删除形象</button>`;
+  const o = S.clipOpts || { scenes: [], poses: [], actions: [], shots: [] };
+  if (!$('#gcPose').options.length) {
+    $('#gcSceneList').innerHTML = o.scenes.map(x => `<option value="${x}">`).join('');
+    $('#gcPose').innerHTML = o.poses.map(x => `<option>${x}</option>`).join('');
+    $('#gcAction').innerHTML = o.actions.map(x => `<option>${x}</option>`).join('');
+    $('#gcShot').innerHTML = o.shots.map(x => `<option ${x === '半身' ? 'selected' : ''}>${x}</option>`).join('');
+  }
+  const keepP = $('#gcProd').value; $('#gcProd').innerHTML = S.products.map(x => `<option value="${x.id}">${esc(x.short || x.name)}</option>`).join(''); if (keepP) $('#gcProd').value = keepP;
+  gcUpdate();
+  const all = presenterClips(p.id), f = PD.filter;
+  $$('#pdFilter button').forEach(b => { const n = all.filter(c => clipIn(c, b.dataset.v)).length; b.textContent = { ok: '能用的', review: '待审核', gen: '生成中 / 失败', off: '停用的' }[b.dataset.v] + (n ? ` ${n}` : ''); b.setAttribute('aria-pressed', b.dataset.v === f); });
+  const list = all.filter(c => clipIn(c, f)).sort((a, b) => b.createdAt - a.createdAt);
+  $('#pdClips').innerHTML = list.map(clipCard).join('') || `<div class="empty" style="grid-column:1/-1">${{ ok: '还没有能用的底片。上传一段真人对着镜头的视频，或者让 AI 生成几段，审核通过后会出现在这里。', review: '没有待审核的底片。', gen: '没有正在生成的底片。', off: '没有停用的底片。' }[f]}</div>`;
+}
+function clipIn(c, f) { return f === 'gen' ? ['generating', 'failed'].includes(c.status) : c.status === f; }
+function clipCard(c) {
+  const prod = S.products.find(x => x.id === c.productId);
+  const media = c.status === 'generating' ? `<div class="cvid wait">生成中，一般要几分钟</div>` : c.status === 'failed' ? `<div class="cvid wait bad">${esc(c.error || '生成失败')}</div>` : `<video class="cvid" src="/avatar/${encodeURIComponent(c.file)}" poster="/avatar/${encodeURIComponent(c.thumb || '')}" preload="none" controls playsinline></video>`;
+  const tags = [c.scene, c.pose, c.action, c.shotSize].filter(Boolean).map(t => `<span class="chip">${esc(t)}</span>`).join('') + (prod ? `<span class="chip">${esc(prod.short || prod.name)}</span>` : '');
+  const acts = c.status === 'review' ? `<button class="btn tiny primary" data-cst="ok">通过</button><button class="btn tiny" data-cedit>改标签</button><button class="btn tiny" data-cdel>不要了</button>`
+    : c.status === 'ok' ? `<button class="btn tiny" data-cedit>改标签</button><button class="btn tiny" data-cst="off">停用</button>`
+    : c.status === 'off' ? `<button class="btn tiny" data-cst="ok">恢复</button><button class="btn tiny" data-cdel>删除</button>`
+    : c.status === 'failed' ? `<button class="btn tiny" data-cdel>删除</button>` : '';
+  return `<div class="ccard" data-clip="${c.id}">${media}<div class="in"><b>${esc(c.name)}</b><div class="small muted">${c.source}${c.duration ? ` · ${c.duration} 秒` : ''} · ${CLIP_ST[c.status]}</div><div class="chips">${tags}</div>
+    ${c.status === 'review' ? '<div class="small" style="color:var(--amber)">看一遍：像不像本人？嘴有没有被挡？产品包装对不对？镜头稳不稳？</div>' : ''}
+    <div class="cedit hide"><input type="text" data-cf="name" value="${esc(c.name)}" placeholder="名字"><input type="text" data-cf="scene" value="${esc(c.scene || '')}" placeholder="场景，如：鸡舍门口"><select data-cf="action">${(S.clipOpts?.actions || []).map(a => `<option ${a === c.action ? 'selected' : ''}>${a}</option>`).join('')}</select>
+      <div class="small">适合讲：${S.roles.map(r => `<label style="display:inline-flex;gap:3px;margin-right:6px;align-items:center"><input type="checkbox" data-cuse="${r.name}" ${(c.uses || []).includes(r.name) ? 'checked' : ''} style="width:auto">${r.name}</label>`).join('')}</div><button class="btn tiny primary" data-csave>保存</button></div>
+    <div class="row" style="margin-top:6px">${acts}</div></div></div>`;
+}
+function gcUpdate() {
+  const hold = $('#gcAction').value === '手拿产品';
+  $('#gcProdWrap').classList.toggle('hide', !hold);
+  const n = Number($('#gcCount').value) || 1, sec = Number($('#gcDur').value) || 10, price = S.config.prices?.h3PerSec || 0.04;
+  $('#gcCost').textContent = S.config.hasAutodl ? `预计 ${n} × ${sec} 秒 ≈ ${(n * sec * price).toFixed(2)} 元` : '没填 AutoDL 令牌，现在是演示模式（不花钱，生成的是示意视频）';
+  if (hold) { const pid = $('#gcProd').value, has = S.materials.some(m => m.type === 'image' && m.cat === 'product' && m.productId === pid && m.status !== 'off'); $('#gcHint').innerHTML = has ? '会把形象照片和这个产品的真实照片一起给 AI 参考，包装不容易走样。生成好进「待审核」，一定要看产品包装和字对不对。' : '<span style="color:var(--seal)">这个产品在素材库「图片」里还没有真实产品照片。先传一张（分类选产品、关联这个产品），不然 AI 会把包装画错。</span>'; }
+  else $('#gcHint').textContent = '用这个形象的照片当参考，MiniMax H3 生成一段人对着镜头、准备说话的视频。生成好进「待审核」，你看过觉得像本人，再点通过。';
+}
+['#gcAction', '#gcProd', '#gcCount', '#gcDur'].forEach(id => $(id).addEventListener('change', gcUpdate));
+$('#pdGenOpen').onclick = () => { $('#pdGen').classList.toggle('hide'); gcUpdate(); };
+$('#gcCancel').onclick = () => $('#pdGen').classList.add('hide');
+$('#gcGo').onclick = async () => {
+  const b = $('#gcGo'); b.disabled = true;
+  try {
+    const r = await api('POST', '/api/clips/gen', { presenterId: PD.id, scene: $('#gcScene').value, pose: $('#gcPose').value, action: $('#gcAction').value, shotSize: $('#gcShot').value, productId: $('#gcProd').value, duration: $('#gcDur').value, count: $('#gcCount').value, extra: $('#gcExtra').value });
+    const bad = r.clips.filter(c => c.status === 'failed');
+    toast(bad.length ? '有的没提交成功：' + bad[0].error : `已提交 ${r.clips.length} 段，生成好会出现在「待审核」`, bad.length ? 6000 : 3500);
+    PD.filter = 'gen'; await refresh(); pollClipsUi();
+  } catch (err) { toast(err.message, 6000); } finally { b.disabled = false; }
+};
+let clipTimer = null;
+function pollClipsUi() {
+  clearTimeout(clipTimer);
+  if (!(S.clips || []).some(c => c.status === 'generating')) return;
+  clipTimer = setTimeout(async () => {
+    await refresh();
+    if (PD.filter === 'gen' && !presenterClips(PD.id, 'generating').length && presenterClips(PD.id, 'review').length) { PD.filter = 'review'; renderPresenterDetail(); toast('底片生成好了，看一下再点通过'); }
+    pollClipsUi();
+  }, 4000);
+}
+$('#pdFilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; PD.filter = b.dataset.v; renderPresenterDetail(); });
+$('#pdUpload').onclick = () => { if (!confirm('上传的视频里的人，是这个形象本人，并且已经拿到书面授权？\n\n底片要求：人正对镜头、脸清楚、嘴不被挡住、镜头不晃，10–30 秒最好。可以一次选多段。')) return; $('#pdFile').click(); };
+$('#pdFile').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  let ok = 0; const errs = [];
+  for (const [i, f] of files.entries()) {
+    toast(`上传中 ${i + 1}/${files.length}…`, 60000);
+    try { const r = await fetch('/api/clips?' + new URLSearchParams({ presenterId: PD.id, name: f.name, consent: '1' }), { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); ok++; }
+    catch (err) { errs.push(`${f.name}：${err.message}`); }
+  }
+  toast(`传好 ${ok} 段，放在「待审核」${errs.length ? '；' + errs.join('；') : ''}`, errs.length ? 8000 : 3500);
+  PD.filter = 'review'; refresh();
+};
+$('#pdClips').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const id = b.closest('[data-clip]').dataset.clip, card = b.closest('.ccard');
+  try {
+    if (b.dataset.cst) { await api('POST', '/api/clips/update', { id, fields: { status: b.dataset.cst } }); toast(b.dataset.cst === 'ok' ? '已通过，出片时可以用了' : '已停用，出片不会再用'); }
+    else if (b.dataset.cdel !== undefined) { if (!confirm('删除这段底片？')) return; await api('DELETE', '/api/clips?id=' + id); }
+    else if (b.dataset.cedit !== undefined) return card.querySelector('.cedit').classList.toggle('hide');
+    else if (b.dataset.csave !== undefined) { const v = k => card.querySelector(`[data-cf="${k}"]`).value; await api('POST', '/api/clips/update', { id, fields: { name: v('name'), scene: v('scene'), action: v('action'), uses: [...card.querySelectorAll('[data-cuse]:checked')].map(x => x.dataset.cuse) } }); toast('已保存'); }
+    refresh();
+  } catch (err) { toast(err.message, 5000); }
+});
+$('#pGrid').addEventListener('click', e => { const c = e.target.closest('[data-popen]'); if (!c) return; PD.id = c.dataset.popen; PD.filter = presenterClips(PD.id, 'review').length ? 'review' : 'ok'; renderPeople(); });
+$('#pDetail').addEventListener('change', async e => { const t = e.target.closest('[data-pvoice]'); if (!t) return; try { await api('POST', '/api/presenters/update', { id: t.dataset.pvoice, voice: t.value }); toast(t.value ? '已绑定默认音色：用这个形象出片时，配音默认用它' : '已取消绑定'); refresh(); } catch (err) { toast(err.message, 5000); } });
+$('#pDetail').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pren],[data-pdel]'); if (!b) return;
   if (b.dataset.pren) { const n = prompt('新的名字：'); if (n) await api('POST', '/api/presenters/update', { id: b.dataset.pren, name: n }); }
-  if (b.dataset.pdel) { if (!confirm('删除这个形象？还在生成中的数字人视频会失败。')) return; await api('DELETE', '/api/presenters?id=' + b.dataset.pdel); }
+  if (b.dataset.pdel) { if (!confirm('删除这个形象和它所有的底片？还在生成中的数字人视频会失败。')) return; await api('DELETE', '/api/presenters?id=' + b.dataset.pdel); PD.id = null; }
   refresh();
 });
 $('#prUpload').onclick = () => { if (!$('#prConsent').checked) return toast('请先勾选：已拿到照片本人的书面授权'); $('#prFile').click(); };

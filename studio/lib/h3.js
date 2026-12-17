@@ -73,8 +73,10 @@ const dataUrl = (file, mime) => `data:${mime};base64,${fs.readFileSync(file).toS
 const ORDER = k => (k === 'first_frame' ? -2 : k === 'last_frame' ? -1 : Number((k.match(/(\d+)$/) || [0, 99])[1]));
 
 // kind：t2v（文生视频）/ i2v（用图生成）/ avatar（数字人对口型）
-export async function submit(cfg, kind, { prompt, duration, imageFile, audioFile, resolution }) {
+export async function submit(cfg, kind, { prompt, duration, imageFile, imageFiles, audioFile, resolution }) {
   const wf = (cfg.h3 || {})[kind] || DEFAULT_WORKFLOWS[kind];
+  const pics = (imageFiles || (imageFile ? [imageFile] : [])).filter(Boolean);
+  const mime = f => /\.png$/i.test(f) ? 'image/png' : 'image/jpeg';
   const { rules } = await rulesOf(cfg, wf);
   const want = String(resolution || cfg.h3Resolution || '768').replace(/\D/g, '') || '768';
   const body = {};
@@ -83,7 +85,7 @@ export async function submit(cfg, kind, { prompt, duration, imageFile, audioFile
     // 不认识的工作流、又读不到规则：按最常见的字段名猜
     if (prompt) body.prompt = prompt;
     body.duration = sec; body.resolution = `${want}p竖`;
-    if (imageFile) body.ref_image_0 = dataUrl(imageFile, /\.png$/i.test(imageFile) ? 'image/png' : 'image/jpeg');
+    pics.forEach((f, k) => { body[`ref_image_${k}`] = dataUrl(f, mime(f)); });
   } else {
     const has = k => k in rules;
     // 提示词：有的工作流（比如对口型）根本没有提示词字段，就不传
@@ -96,11 +98,10 @@ export async function submit(cfg, kind, { prompt, duration, imageFile, audioFile
     // 图片：有首帧字段放首帧（尾帧必填时放同一张），否则放第一个图片字段
     const imgs = Object.keys(rules).filter(k => rules[k].type === 'image').sort((a, b) => ORDER(a) - ORDER(b));
     const auds = Object.keys(rules).filter(k => rules[k].type === 'audio').sort((a, b) => ORDER(a) - ORDER(b));
-    if (imageFile) {
+    if (pics.length) {
       if (!imgs.length) throw new Error(`工作流 ${wf} 不收图片，换一个能用图生成的工作流`);
-      const url = dataUrl(imageFile, /\.png$/i.test(imageFile) ? 'image/png' : 'image/jpeg');
-      if (has('first_frame')) { body.first_frame = url; if (rules.last_frame?.required) body.last_frame = url; }
-      else body[imgs[0]] = url;
+      if (has('first_frame')) { const url = dataUrl(pics[0], mime(pics[0])); body.first_frame = url; if (rules.last_frame?.required) body.last_frame = url; }
+      else { const slots = imgs.filter(k => k !== 'first_frame' && k !== 'last_frame'); pics.slice(0, slots.length).forEach((f, k) => { body[slots[k]] = dataUrl(f, mime(f)); }); }
     } else if (imgs.some(k => rules[k].required)) throw new Error(`工作流 ${wf} 必须要一张图片`);
     if (audioFile) {
       if (!auds.length) throw new Error(`工作流 ${wf} 不收音频，数字人要用「图生视频-音频同步」类的工作流`);

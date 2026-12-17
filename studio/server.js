@@ -9,6 +9,7 @@ import * as ai from './lib/ai.js';
 import { renderJob, probeMaterial, grabFrames } from './lib/render.js';
 import * as director from './lib/director.js';
 import * as h3 from './lib/h3.js';
+import * as lipsync from './lib/lipsync.js';
 import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, PROFILE, BLOCK_RISKS, catName, roleKey } from './lib/taxonomy.js';
 import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
@@ -19,7 +20,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.8.2';
+export const VERSION = '2.9.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -50,9 +51,13 @@ config.h3Resolution = config.h3Resolution || '768';
 config.autodlToken = config.autodlToken || '';
 config.minimaxKey = config.minimaxKey || '';
 config.frameModel = config.frameModel || 'MiniMax-H3-Image'; // 画首帧：MiniMax 官方图片模型
+config.lipEngine = lipsync.ENGINES[config.lipEngine] ? config.lipEngine : 'latentsync'; // 数字人改口型的引擎
+config.wavespeedKey = config.wavespeedKey || '';
+config.prices.lipPerSec = config.prices.lipPerSec ?? 0.072; // 开源 LatentSync（WaveSpeed）约 0.01 美元/秒；百炼 VideoRetalk 0.08 元/秒
 config.voice = normId(config.voice || 'Cherry');
 let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
 let presenters = load('presenters', []); // 数字人形象
+let clips = load('clips', []);           // 数字人资产库：每个形象的出镜底片（不同场景、姿势、动作）
 const voiceEntry = id => findVoice(voices.filter(v => v.status === 'OK'), id, config.voice);
 const voiceName = id => { const v = findVoice(voices, id, config.voice); return v ? v.name : ''; };
 const presenterById = id => presenters.find(p => p.id === id) || null;
@@ -74,7 +79,7 @@ jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error =
 save('jobs', jobs);
 
 const mask = k => k ? '已填写（' + k.slice(0, 5) + '…' + k.slice(-4) + '）' : '';
-const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, h3Defaults: h3.DEFAULT_WORKFLOWS });
+const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, wavespeedKey: mask(config.wavespeedKey), hasWavespeed: !!config.wavespeedKey, lipEngines: lipsync.ENGINES, h3Defaults: h3.DEFAULT_WORKFLOWS });
 
 // ---------- 小工具 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
@@ -263,7 +268,7 @@ async function pump() {
   try {
     const pr = presenterById(job.presenterId);
     if (job.avatarMode && job.avatarMode !== 'none' && !pr) throw new Error('这条视频要用的数字人形象已经被删除了');
-    const r = await renderJob(config, job, { product: productById(job.productId), materials, voice: voiceEntry(job.voice), presenter: pr && { ...pr, imageAbs: path.join(AVATAR_DIR, pr.image) } }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
+    const r = await renderJob(config, job, { product: productById(job.productId), materials, voice: voiceEntry(job.voice), presenter: pr && { ...pr, imageAbs: path.join(AVATAR_DIR, pr.image), clips: clips.filter(c => c.presenterId === pr.id && c.status === 'ok').map(c => ({ ...c, abs: path.join(AVATAR_DIR, c.file) })) } }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
     if (r.waiting) { Object.assign(job, { status: 'avatar', step: '数字人生成中', progress: 45 }); save('jobs', jobs); busy = false; pollAvatars(); return pump(); }
     Object.assign(job, r, { status: 'done', finishedAt: Date.now() });
   } catch (e) {
@@ -276,7 +281,7 @@ function createJob(body) {
   const segs = (body.segments || []).filter(s => String(s.text || '').trim());
   if (!segs.length) throw new Error('没有要合成的文案');
   const product = productById(body.productId);
-  const segments = segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null, start: Number(s.start) || 0, visual: String(s.visual || ''), reason: String(s.reason || ''), ...(typeof s.avatar === 'boolean' ? { avatar: s.avatar } : {}) }));
+  const segments = segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null, start: Number(s.start) || 0, visual: String(s.visual || ''), reason: String(s.reason || ''), ...(typeof s.avatar === 'boolean' ? { avatar: s.avatar } : {}), ...(s.clipId && clips.some(c => c.id === s.clipId && c.status === 'ok') ? { clipId: s.clipId } : {}) }));
   if (body.segments.some(s => s.materialId && !materials.some(m => m.id === s.materialId && m.status === 'ok'))) throw new Error('有的画面素材已经被删除或停用了，请重新配画面');
   if (body.avatarMode && body.avatarMode !== 'none' && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象');
   const paragraphs = body.paragraphs?.length ? body.paragraphs : segments.map(s => ({ role: s.role, text: s.text }));
@@ -334,21 +339,25 @@ async function pollAvatars() {
           const out = path.join(AVATAR_DIR, p.key + '.mp4');
           if (p.status !== 'done' && fs.existsSync(out)) { p.status = 'done'; p.cached = true; continue; } // 同样的形象 + 同样的配音生成过，直接用
           if (p.status === 'running') {
-            const r = await avatar.check(config, { ...p, imageAbs: path.join(AVATAR_DIR, pr.image), audioAbs: path.join(dir, p.audio) }, out);
+            const r = p.mode === 'clip'
+              ? await lipsync.check({ ...config, lipEngine: p.engine }, { ...p, baseAbs: path.join(dir, p.base), audioAbs: path.join(dir, p.audio) }, out)
+              : await avatar.check(config, { ...p, imageAbs: path.join(AVATAR_DIR, pr.image), audioAbs: path.join(dir, p.audio) }, out);
             if (r.status === 'SUCCEEDED') p.status = 'done';
-            else if (r.error) throw new Error('数字人生成失败：' + r.error);
+            else if (r.error) { p.status = 'failed'; throw new Error((p.mode === 'clip' ? '数字人改口型失败：' : '数字人生成失败：') + r.error); }
             else if (Date.now() - p.submittedAt > 23 * 3600000) throw new Error('数字人超过 23 小时没生成好');
           }
         }
         const running = jobs.some(j => j.status === 'avatar' && j.avatar.pieces.some(p => p.status === 'running'));
         const next = job.avatar.pieces.find(p => p.status === 'new');
         if (next && !running) {
-          const r = await avatar.submit(config, { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio), resolution: config.avatarResolution || '480P' });
+          const r = next.mode === 'clip'
+            ? await lipsync.submit({ ...config, lipEngine: next.engine }, { baseVideo: path.join(dir, next.base), audioFile: path.join(dir, next.audio) })
+            : await avatar.submit(config, { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio), resolution: config.avatarResolution || '480P' });
           Object.assign(next, { status: 'running', taskId: r.taskId, submittedAt: Date.now() });
-          if (!r.mock) job.avatarCost = (job.avatarCost || 0) + Math.ceil(next.dur) * config.prices.h3PerSec;
+          if (!r.mock) job.avatarCost = (job.avatarCost || 0) + Math.ceil(next.dur) * (next.mode === 'clip' ? config.prices.lipPerSec : config.prices.h3PerSec);
         }
         const done = job.avatar.pieces.filter(p => p.status === 'done').length;
-        job.step = `数字人生成中（${done}/${job.avatar.pieces.length} 段，每段约 5–10 分钟）`;
+        job.step = job.avatar.pieces.some(p => p.mode === 'clip') ? `数字人改口型中（${done}/${job.avatar.pieces.length} 段）` : `数字人生成中（${done}/${job.avatar.pieces.length} 段，每段要几分钟）`;
         if (done === job.avatar.pieces.length) Object.assign(job, { status: 'queued', step: '数字人好了，排队合成' });
       } catch (e) { Object.assign(job, { status: 'failed', error: e.message }); }
     }
@@ -356,7 +365,37 @@ async function pollAvatars() {
   } finally { avBusy = false; }
   pump();
 }
-setInterval(() => { if (jobs.some(j => j.status === 'avatar')) pollAvatars(); }, config.apiKey ? 15000 : 4000);
+setInterval(() => { if (jobs.some(j => j.status === 'avatar')) pollAvatars(); }, config.apiKey || config.autodlToken || config.wavespeedKey ? 10000 : 4000);
+
+// ---------- 数字人资产库：AI 生成的底片要等 H3 生成好，好了进「待审核」 ----------
+const CLIP_SCENES = ['养殖场', '鸡舍里', '猪舍里', '鸭舍里', '办公室', '仓库', '产品展示台', '户外田间'];
+const CLIP_POSES = ['站着', '坐着', '边走边说'];
+const CLIP_ACTIONS = ['讲解', '手拿产品', '指着身后的场景', '展示手机或资料'];
+const CLIP_SHOTS = ['近景', '半身', '全身'];
+async function probeClip(file) {
+  const abs = path.join(AVATAR_DIR, file), base = file.replace(/\.[^.]+$/, '');
+  const dur = await (await import('./lib/ff.js')).duration(config, abs);
+  const dims = (await run(config.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', abs])).trim().split('x').map(Number);
+  await run(config.ffmpeg, ['-y', '-ss', Math.min(1, dur / 2).toFixed(2), '-i', abs, '-frames:v', '1', '-vf', 'scale=240:-2', path.join(AVATAR_DIR, base + '_t.jpg')]);
+  return { duration: Math.round(dur * 10) / 10, width: dims[0] || 0, height: dims[1] || 0, thumb: base + '_t.jpg' };
+}
+let clipBusy = false;
+async function pollClips() {
+  if (clipBusy) return; clipBusy = true;
+  try {
+    for (const c of clips.filter(x => x.status === 'generating')) {
+      try {
+        const out = path.join(AVATAR_DIR, c.file);
+        const r = await scene.checkVideo(config, { taskId: c.taskId, submittedAt: c.submittedAt, duration: c.duration || 8, frameAbs: path.join(AVATAR_DIR, presenterById(c.presenterId)?.image || '') }, out);
+        if (r.status === 'SUCCEEDED') Object.assign(c, await probeClip(c.file), { status: 'review', doneAt: Date.now() });
+        else if (r.error) Object.assign(c, { status: 'failed', error: r.error });
+        else if (Date.now() - c.submittedAt > 23 * 3600000) Object.assign(c, { status: 'failed', error: '超过 23 小时还没生成好' });
+      } catch (e) { c.lastError = e.message; }
+    }
+    save('clips', clips);
+  } finally { clipBusy = false; }
+}
+setInterval(() => { if (clips.some(c => c.status === 'generating')) pollClips(); }, config.autodlToken ? 10000 : 3000);
 
 // 复刻音色要审核，创建后每 5 秒查一次状态，直到可用或失败
 async function pollVoices() {
@@ -383,19 +422,22 @@ function gaps() {
 
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, clips: clips.filter(c => c.status !== 'deleted'), clipOpts: { scenes: CLIP_SCENES, poses: CLIP_POSES, actions: CLIP_ACTIONS, shots: CLIP_SHOTS }, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
     for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 't2vModel', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
     if (body.voice) next.voice = normId(body.voice);
     if (body.visionModel !== undefined && String(body.visionModel).trim() !== config.visionModel) next.visionWorking = '';
-    if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); const v = n('h3PerSec'); next.prices = { frame: n('frame'), h3PerSec: v, scenePerSec: v, avatarPerSec: v, t2vPerSec: v }; }
+    if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); const v = n('h3PerSec'); next.prices = { frame: n('frame'), h3PerSec: v, scenePerSec: v, avatarPerSec: v, t2vPerSec: v, lipPerSec: n('lipPerSec') }; }
     if (body.h3) next.h3 = Object.fromEntries(Object.keys(h3.DEFAULT_WORKFLOWS).map(k => [k, String(body.h3[k] || '').trim() || h3.DEFAULT_WORKFLOWS[k]]));
     if (body.h3Resolution) next.h3Resolution = String(body.h3Resolution).replace(/\D/g, '') === '480' ? '480' : '768';
     if (typeof body.autodlToken === 'string' && body.autodlToken.trim() && !body.autodlToken.startsWith('已填写')) next.autodlToken = body.autodlToken.trim().replace(/^Bearer\s+/i, '');
     if (body.clearAutodl) next.autodlToken = '';
     if (typeof body.minimaxKey === 'string' && body.minimaxKey.trim() && !body.minimaxKey.startsWith('已填写')) next.minimaxKey = body.minimaxKey.trim().replace(/^Bearer\s+/i, '');
     if (body.clearMinimax) next.minimaxKey = '';
+    if (typeof body.wavespeedKey === 'string' && body.wavespeedKey.trim() && !body.wavespeedKey.startsWith('已填写')) next.wavespeedKey = body.wavespeedKey.trim().replace(/^Bearer\s+/i, '');
+    if (body.clearWavespeed) next.wavespeedKey = '';
+    if (body.lipEngine && lipsync.ENGINES[body.lipEngine]) next.lipEngine = body.lipEngine;
     if (body.frameModel) next.frameModel = ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'].includes(body.frameModel) ? body.frameModel : 'MiniMax-H3-Image';
     if (body.map) next.map = { ...next.map, ...body.map };
     if (body.storyboard) next.storyboard = body.storyboard === 'rule' ? 'rule' : 'ai';
@@ -665,8 +707,41 @@ const routes = {
     return { url: '/voice/' + encodeURIComponent(f) };
   },
   // ---------- 数字人形象 ----------
+  // ---------- 数字人资产库 ----------
+  'POST /api/clips/gen': async body => {
+    const pr = presenterById(body.presenterId); if (!pr) throw new Error('先选数字人形象');
+    const scene_ = String(body.scene || '').trim() || '养殖场', pose = String(body.pose || '站着'), action = String(body.action || '讲解'), shot = String(body.shotSize || '半身');
+    const prod = action === '手拿产品' ? productById(body.productId) : null;
+    if (action === '手拿产品' && !prod) throw new Error('手拿产品要先选是哪个产品');
+    const prodImg = prod ? materials.find(m => m.status !== 'off' && m.cat === 'product' && m.productId === prod.id && m.type === 'image') : null;
+    if (prod && !prodImg) throw new Error(`「${prod.short || prod.name}」还没有产品图。先在素材库「图片」里传一张真实产品照片，分类选产品，生成的包装才不会走样`);
+    const count = Math.min(4, Math.max(1, Number(body.count) || 1)), sec = Math.min(15, Math.max(5, Math.round(Number(body.duration) || 10)));
+    const prompt = `参考图1里的人${prod ? `，手里拿着参考图2里的产品（包装、颜色、文字和参考图2完全一样，不要画成别的产品）` : ''}。场景：${scene_}。${pose}，${action === '手拿产品' ? '把产品拿在胸前，正面朝向镜头' : action}，正对镜头，${shot}，竖屏构图。人在自然地停顿、准备说话：嘴巴轻轻闭合或微微张开，有自然的眨眼、轻微点头和小手势，身体基本不移动，镜头固定不动。人物的长相、发型、衣服和参考图1完全一样。不要穿白大褂，不要出现字幕和文字。${String(body.extra || '').trim()}\n${scene.DOC_STYLE}`;
+    const made = [];
+    for (let k = 0; k < count; k++) {
+      const id = newId('c'), c = { id, presenterId: pr.id, file: `c_${id}.mp4`, name: `${scene_}·${pose}·${action}`, scene: scene_, pose, action, shotSize: shot, productId: prod?.id || null,
+        uses: action === '手拿产品' ? ['产品', '用法'] : ['开头', '痛点', '知识点', '结尾'], source: 'AI 生成', status: 'generating', createdAt: Date.now() + k, duration: sec, prompt, cost: 0 };
+      try {
+        const r = await scene.submitVideoRefs(config, { imageFiles: [path.join(AVATAR_DIR, pr.image), prodImg && path.join(MEDIA, prodImg.file)].filter(Boolean), prompt, duration: sec });
+        Object.assign(c, { taskId: r.taskId, submittedAt: Date.now() });
+        if (!r.mock) c.cost = sec * config.prices.h3PerSec;
+      } catch (e) { Object.assign(c, { status: 'failed', error: e.message }); }
+      clips.push(c); made.push(c);
+    }
+    save('clips', clips); pollClips(); return { clips: made };
+  },
+  'POST /api/clips/update': async body => {
+    const c = clips.find(x => x.id === body.id); if (!c) throw new Error('底片不存在');
+    const f = body.fields || {};
+    for (const k of ['name', 'scene', 'pose', 'action', 'shotSize', 'note']) if (f[k] !== undefined) c[k] = String(f[k]).trim().slice(0, 40);
+    if (f.uses !== undefined) c.uses = (f.uses || []).filter(x => ROLES.some(r => r.name === x));
+    if (f.productId !== undefined) c.productId = productById(f.productId) ? f.productId : null;
+    if (f.status !== undefined) { if (!['ok', 'off', 'review'].includes(f.status)) throw new Error('状态不对'); if (['generating', 'failed'].includes(c.status)) throw new Error('这段底片还没生成好'); c.status = f.status; if (f.status === 'ok') c.approvedAt = Date.now(); }
+    save('clips', clips); return c;
+  },
+  'DELETE /api/clips': async (body, q) => { const c = clips.find(x => x.id === q.get('id')); if (c) { for (const f of [c.file, c.thumb]) if (f) fs.rmSync(path.join(AVATAR_DIR, f), { force: true }); clips = clips.filter(x => x !== c); save('clips', clips); } return { ok: true }; },
   'POST /api/presenters/update': async body => { const p = presenterById(body.id); if (!p) throw new Error('形象不存在'); for (const k of ['name', 'note']) if (body[k] !== undefined) p[k] = String(body[k]).trim(); if (body.voice !== undefined) p.voice = body.voice ? normId(body.voice) : ''; save('presenters', presenters); return p; },
-  'DELETE /api/presenters': async (body, q) => { const p = presenterById(q.get('id')); if (p) { for (const f of [p.image, p.thumb]) { try { fs.unlinkSync(path.join(AVATAR_DIR, f)); } catch {} } } presenters = presenters.filter(x => x !== p); save('presenters', presenters); return { ok: true }; },
+  'DELETE /api/presenters': async (body, q) => { const p = presenterById(q.get('id')); if (p) { for (const f of [p.image, p.thumb]) { try { fs.unlinkSync(path.join(AVATAR_DIR, f)); } catch {} } } presenters = presenters.filter(x => x !== p); save('presenters', presenters); clips.filter(c => c.presenterId === p?.id).forEach(c => { for (const f of [c.file, c.thumb]) if (f) fs.rmSync(path.join(AVATAR_DIR, f), { force: true }); }); clips = clips.filter(c => c.presenterId !== p?.id); save('clips', clips); return { ok: true }; },
   // ---------- 发布登记、数据回流 ----------
   'POST /api/publish': async body => {
     const j = jobs.find(x => x.id === body.id); if (!j) throw new Error('视频不存在');
@@ -800,7 +875,7 @@ const routes = {
         voice: f && pref.voice ? pref.voice : body.voices?.length ? body.voices[i % body.voices.length] : config.voice,
         avatarMode: f && pref.avatar ? ({ ends: 'mix' }[pref.avatar] || pref.avatar) : avModes[i % avModes.length], presenterId: body.presenterId || null, followsPref: f };
     });
-    if (batch.some(it => it.avatarMode !== 'none') && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象，先去「数字人形象」里添加');
+    if (batch.some(it => it.avatarMode !== 'none') && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象，先去「数字人资产库」里添加');
     // 用数字人的那几条，配音换成这个形象绑定的默认音色（形象和声音对得上）
     const prv = presenterById(body.presenterId)?.voice;
     if (prv) batch.forEach(it => { if (it.avatarMode !== 'none') it.voice = prv; });
@@ -907,6 +982,23 @@ const server = http.createServer(async (req, res) => {
       } finally { try { fs.unlinkSync(src); } catch {} }
     }
     // 数字人形象：上传一张正面半身照
+    if (req.method === 'PUT' && url.pathname === '/api/clips') {
+      // 上传真人实拍底片：要确认视频里的人就是这个形象本人、并已授权
+      const q = url.searchParams, pr = presenterById(q.get('presenterId'));
+      const early = msg => { req.resume(); req.on('end', () => sendJson(res, 400, { error: msg })); }; // 先把上传的数据收完再回，浏览器才不会报「连接断开」
+      if (!pr) return early('先选数字人形象');
+      if (q.get('consent') !== '1') return early('请先确认视频里的人就是这个形象本人，并已书面授权');
+      const id = newId('c'), ext = (path.extname(q.get('name') || '') || '.mp4').toLowerCase(), file = `c_${id}${ext}`;
+      await new Promise((resolve, reject) => { const w = fs.createWriteStream(path.join(AVATAR_DIR, file)); req.pipe(w); w.on('finish', resolve); w.on('error', reject); });
+      try {
+        const info = await probeClip(file);
+        if (info.duration < 3) throw new Error('底片太短了，至少要 3 秒，建议 10–30 秒');
+        if (Math.min(info.width, info.height) < 480) throw new Error('底片清晰度太低，短边至少 480 像素，建议 720p 以上');
+        const c = { id, presenterId: pr.id, file, ...info, name: String(q.get('name') || '').replace(/\.[^.]+$/, '') || '实拍底片', scene: '', pose: '', action: '讲解', shotSize: '', uses: ['开头', '痛点', '知识点', '结尾'], productId: null,
+          source: '真人实拍', status: 'review', createdAt: Date.now(), consentAt: Date.now() };
+        clips.push(c); save('clips', clips); return sendJson(res, 200, c);
+      } catch (e) { fs.rmSync(path.join(AVATAR_DIR, file), { force: true }); return sendJson(res, 400, { error: e.message }); }
+    }
     if (req.method === 'PUT' && url.pathname === '/api/presenters') {
       const q = url.searchParams;
       if (q.get('consent') !== '1') return sendJson(res, 400, { error: '请先确认已拿到照片本人的书面授权' });
