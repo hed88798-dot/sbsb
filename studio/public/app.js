@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -202,7 +202,7 @@ $('#sPresenter').onchange = renderAvatarNote;
 const avatarSecs = () => { const segs = SD.segments.length ? SD.segments : SD.paragraphs; const m = segVal('sAvatar'); if (m === 'none' || !segs.length) return 0; const pick = m === 'full' ? segs : segs.filter((s, i) => i === 0 || i === segs.length - 1 || /开头|结尾|下单|引导/.test(s.role || '')); return Math.round(pick.reduce((a, s) => a + String(s.text).replace(/\s/g, '').length / 4.5 + 0.25, 0)); };
 function renderAvatarNote() {
   const m = segVal('sAvatar'), secs = avatarSecs();
-  $('#sAvatarNote').textContent = m === 'none' ? '' : !S.presenters.length ? '还没有数字人形象，先去「数字人形象」里添加。' : `${AVATAR[m]}出镜约 ${secs} 秒，费用约 ¥${(secs * (S.config.prices?.avatarPerSec || 0.5)).toFixed(1)}，要等 ${Math.ceil(secs / 18) * 5}–${Math.ceil(secs / 18) * 10} 分钟。`;
+  $('#sAvatarNote').textContent = m === 'none' ? '' : !S.presenters.length ? '还没有数字人形象，先去「数字人形象」里添加。' : `${AVATAR[m]}出镜约 ${secs} 秒，费用约 ¥${(secs * (S.config.prices?.h3PerSec || 0.04)).toFixed(2)}，要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟。`;
 }
 
 $('#bGen').onclick = async () => {
@@ -294,7 +294,7 @@ function renderBatchResult() {
       <div class="row" style="margin-bottom:10px"><label class="row small">配音 <select data-bvo="${i}" style="width:auto;font-size:12px;padding:3px 6px">${okVoices().map(v => `<option value="${v.id}" ${v.id === it.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
         <label class="row small">数字人 <select data-bav="${i}" style="width:auto;font-size:12px;padding:3px 6px">${['none', 'ends', 'full'].map(k => `<option value="${k}" ${k === (it.avatarMode || 'none') ? 'selected' : ''}>${AVATAR[k]}</option>`).join('')}</select></label></div>
       <div class="small muted" style="margin-bottom:8px">${own ? '企业文案，可以直接改字。' : ''}改完文案点「保存修改」，会重新出分镜、配画面、检查。下面的分镜表可以直接改：换画面、改画面要求、拆开或合并镜头。</div>
-      ${it.paragraphs.map((p, k) => `<div class="pe" style="grid-template-columns:110px 1fr"><select data-brole="${i}:${k}">${roleOpts(p.role)}</select><div><textarea class="plain ${p.issues?.length ? 'bad' : ''}" rows="2" data-bp="${i}:${k}">${esc(p.text)}</textarea>${issuesHtml(p)}</div></div>`).join('')}
+      ${it.paragraphs.map((p, k) => `<div class="pe" style="grid-template-columns:1fr"><div><textarea class="plain ${p.issues?.length ? 'bad' : ''}" rows="2" data-bp="${i}:${k}">${esc(p.text)}</textarea>${issuesHtml(p)}</div></div>`).join('')}
       <div class="row" style="margin:6px 0 12px">${hasIssue ? `<button class="btn tiny" data-fixi="${i}">合规改写（只改标红的句子）</button>` : ''}<button class="btn tiny primary" data-savei="${i}">保存修改</button></div>
       <h4 style="margin:4px 0 6px">分镜表（${it.segments.length} 个镜头）</h4>${shotNote(it.planAI, it.planNote)}
       ${it.segments.map((s, k) => shotRow(s, `b:${i}:${k}`, k, it.segments.length)).join('')}
@@ -306,7 +306,7 @@ function renderBatchResult() {
   const secs = kept.reduce((a, x) => a + x.secs, 0), chars = kept.reduce((a, x) => a + x.paragraphs.map(p => p.text).join('').length, 0);
   box.innerHTML = (weak.length ? `<div class="banner" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px"><span>勾选的视频里有 <b>${weak.length}</b> 句画面不对口（素材库里没有合适的，先用别的画面顶上了）。可以用 AI 补，先看首帧再决定。</span><button class="btn primary" id="bAiGaps">AI 补这 ${weak.length} 句的画面</button></div>` : '') + `<div class="batch-head"><div><h3>这一批：${BT.items.length} 条</h3><div class="small muted">镜头重合：和本批其它视频、已出片视频比，用了多少相同的镜头（产品素材不算）。文案相似：和文案库、本批其它文案比。${ref ? '参考相似：和参考文案比，超过 40% 就像搬运了。' : ''}超过 60% 或有高风险的默认不勾选，你可以自己决定。</div></div></div>
     <table class="batch"><thead><tr><th></th><th>#</th><th>开头</th><th>发到</th><th>约</th><th>画面</th><th>镜头重合</th><th>文案相似</th>${ref ? '<th>参考相似</th>' : ''}<th>检查</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="sticky-foot"><div class="nums"><div><small>已勾选</small><b>${kept.length} 条</b></div><div><small>总时长约</small><b>${Math.floor(secs / 60)} 分 ${secs % 60} 秒</b></div><div><small>配音费用约</small><b>¥${(chars * 2 / 10000 * 0.8).toFixed(2)}</b></div>${avSecs ? `<div><small>数字人约 ${avSecs} 秒</small><b>¥${(avSecs * S.config.prices.avatarPerSec).toFixed(1)}</b></div>` : ''}</div>
+    <div class="sticky-foot"><div class="nums"><div><small>已勾选</small><b>${kept.length} 条</b></div><div><small>总时长约</small><b>${Math.floor(secs / 60)} 分 ${secs % 60} 秒</b></div><div><small>配音费用约</small><b>¥${(chars * 2 / 10000 * 0.8).toFixed(2)}</b></div>${avSecs ? `<div><small>数字人约 ${avSecs} 秒</small><b>¥${(avSecs * S.config.prices.h3PerSec).toFixed(2)}</b></div>` : ''}</div>
     <button class="btn primary" id="bRender" ${kept.length ? '' : 'disabled'}>合成勾选的 ${kept.length} 条</button></div>`;
 }
 async function replan(i, opts = {}) {
@@ -317,7 +317,6 @@ async function replan(i, opts = {}) {
 $('#bResult').addEventListener('change', e => {
   const k = e.target.closest('[data-keep]'); if (k) { BT.items[+k.dataset.keep].keep = k.checked; return renderBatchResult(); }
   const a = e.target.closest('[data-bacc2]'); if (a) { BT.items[+a.dataset.bacc2].account = a.value; return; }
-  const r = e.target.closest('[data-brole]'); if (r) { const [i, j] = r.dataset.brole.split(':').map(Number); BT.items[i].paragraphs[j].role = r.value; }
   const bv = e.target.closest('[data-bvo]'); if (bv) { BT.items[+bv.dataset.bvo].voice = bv.value; return renderBatchResult(); }
   const ba = e.target.closest('[data-bav]'); if (ba) { const it = BT.items[+ba.dataset.bav]; if (ba.value !== 'none' && !S.presenters.length) { toast('还没有数字人形象'); ba.value = 'none'; return; } it.avatarMode = ba.value; it.presenterId = it.presenterId || $('#bPresenter').value || S.presenters[0]?.id; return renderBatchResult(); }
 });
@@ -433,14 +432,13 @@ function renderVersions() {
 $('#sVers').onclick = e => { const v = e.target.closest('[data-ver]'); if (v) pickVersion(+v.dataset.ver); };
 function renderParas() {
   const anyIssue = SD.paragraphs.some(p => p.issues?.length);
-  $('#sParas').innerHTML = SD.paragraphs.map((p, i) => `<div class="pe"><select data-srole="${i}" aria-label="段落作用">${roleOpts(p.role)}</select>
+  $('#sParas').innerHTML = SD.paragraphs.map((p, i) => `<div class="pe" style="grid-template-columns:1fr auto">
     <div><textarea class="plain ${p.issues?.length ? 'bad' : ''}" rows="2" data-sp="${i}">${esc(p.text)}</textarea>${issuesHtml(p)}${p.changed ? `<div class="small" style="color:var(--pine)">已合规改写，原文：${esc(p.before)}</div>` : ''}</div>
     <div class="tools"><button class="btn tiny" data-rw="oral" data-i="${i}">更口语</button><button class="btn tiny" data-rw="short" data-i="${i}">缩短</button><button class="btn tiny" data-rw="alt" data-i="${i}">换说法</button><button class="btn tiny" data-del="${i}">删除</button></div></div>`).join('') +
     (anyIssue ? `<div class="row"><button class="btn" id="sFixAll">合规改写（只改标红的句子）</button></div>` : '');
   scheduleCheck();
 }
 $('#sParas').addEventListener('input', e => { const t = e.target.closest('[data-sp]'); if (t) { SD.paragraphs[+t.dataset.sp].text = t.value; scheduleCheck(); } });
-$('#sParas').addEventListener('change', e => { const r = e.target.closest('[data-srole]'); if (r) SD.paragraphs[+r.dataset.srole].role = r.value; });
 $('#sParas').addEventListener('click', async e => {
   const d = e.target.closest('[data-del]'); if (d) { SD.paragraphs.splice(+d.dataset.del, 1); return renderParas(); }
   if (e.target.closest('#sFixAll')) { try { const n = await fixParagraphs(SD.paragraphs, $('#sProduct').value); renderParas(); toast(`改写了 ${n} 句，绿字是原文`); } catch (err) { toast(err.message, 5000); } return; }
@@ -480,7 +478,7 @@ $('#sListen').onclick = async () => { $('#sListenMsg').textContent = '生成中�
 function renderSummary() {
   const text = SD.paragraphs.map(p => p.text).join(''), n = text.replace(/\s/g, '').length;
   const withM = SD.segments.filter(s => s.materialId).length, reds = SD.checks.filter(c => c.level === 'red');
-  $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（素材 ${withM} 个，纯色底 ${SD.segments.length - withM} 个）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(voiceById($('#sVoice').value)?.name || '')}，费用约 ¥${(n * 2 / 10000 * 0.8).toFixed(3)}</td></tr>${segVal('sAvatar') !== 'none' ? `<tr><td>数字人</td><td>${esc(S.presenters.find(p => p.id === $('#sPresenter').value)?.name || '未选')} · ${AVATAR[segVal('sAvatar')]}，约 ${avatarSecs()} 秒，费用约 ¥${(avatarSecs() * S.config.prices.avatarPerSec).toFixed(1)}；要等 ${Math.ceil(avatarSecs() / 18) * 5}–${Math.ceil(avatarSecs() / 18) * 10} 分钟</td></tr>` : ''}</tbody></table>` +
+  $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（素材 ${withM} 个，纯色底 ${SD.segments.length - withM} 个）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(voiceById($('#sVoice').value)?.name || '')}，费用约 ¥${(n * 2 / 10000 * 0.8).toFixed(3)}</td></tr>${segVal('sAvatar') !== 'none' ? `<tr><td>数字人</td><td>${esc(S.presenters.find(p => p.id === $('#sPresenter').value)?.name || '未选')} · ${AVATAR[segVal('sAvatar')]}，约 ${avatarSecs()} 秒，费用约 ¥${(avatarSecs() * S.config.prices.h3PerSec).toFixed(2)}；要等 ${Math.ceil(avatarSecs() / 14) * 2}–${Math.ceil(avatarSecs() / 14) * 6} 分钟</td></tr>` : ''}</tbody></table>` +
     (reds.length ? `<ul class="ck-list" style="margin-top:10px">${reds.map(c => `<li class="red">${esc(c.title)}</li>`).join('')}</ul><label class="row small" style="margin-top:6px"><input type="checkbox" id="sRiskOk" style="width:auto">我知道有上面这些风险，仍然出片（会记录这次确认）</label>` : '<div class="small" style="color:var(--pine);margin-top:8px">发布前检查没有高风险。</div>');
   if (!$('#sTitle').value) { const p = S.products.find(x => x.id === $('#sProduct').value); $('#sTitle').value = (p?.short || '') + (SD.paragraphs[0]?.text || '').slice(0, 12); }
 }
@@ -646,8 +644,8 @@ function aiBadge(m) {
   const a = m.ai || {};
   if (a.state === 'queued') return '<span class="flag n">排队等 AI 看画面</span>';
   if (a.state === 'running') return '<span class="flag a">AI 正在看画面…</span>';
-  if (a.state === 'failed') return `<span class="flag r" title="${esc(a.error)}">AI 没填成功，可以手填或再试</span>`;
-  if (a.state === 'done') return m.status === 'ok' ? '<span class="flag g">AI 填过 · 已确认</span>' : `<span class="flag a">AI 已填草稿${a.mock ? '（模拟）' : ''}，请核对</span>`;
+  if (a.state === 'failed') return `<span class="flag r">AI 没填成功，可以手填或再试</span><div class="small" style="color:var(--seal,#b0413e);margin-top:4px;line-height:1.5">原因：${esc(a.error)}</div>`;
+  if (a.state === 'done') return m.status === 'ok' ? '<span class="flag g">AI 填过 · 已确认</span>' : `<span class="flag a">AI 已填草稿${a.mock ? '（模拟）' : ''}，请核对</span>${a.model ? `<div class="small muted">看画面用的：${esc(a.model)}</div>` : ''}`;
   return m.status === 'ok' ? '' : '<span class="flag n">还没填</span>';
 }
 function profileFields(m, wide) {
@@ -722,7 +720,7 @@ function pollProfiles() {
       }
     }
     const b = $('#libMain .banner'); if (b && !still) b.remove(); else if (b) b.textContent = `AI 正在看 ${still} 段素材的画面，好了会自动填进来。可以先核对已经填好的。`;
-    if (still) pollProfiles(); else refresh();
+    if (still) pollProfiles(); else { const bad = st.materials.filter(m => m.ai?.state === 'failed' && m.ai.at === undefined); if (bad.length) toast(`${bad.length} 段 AI 没填成功，原因写在每段素材下面`, 6000); refresh(); }
   }, 2000);
 }
 bindProfile($('#libMain'), m => { const row = $(`#libMain .prow[data-mid="${m.id}"]`); if (row) row.outerHTML = prow(m); });
@@ -798,20 +796,22 @@ function renderSettings() {
   $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen3-vl-plus'; $$('#setStoryboard button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (c.storyboard || 'ai'))); $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
   $('#setFont').value = c.font; $('#setFontsDir').value = c.fontsDir || ''; $('#setFfmpeg').value = c.ffmpeg; $('#setFfprobe').value = c.ffprobe;
   $('#setReview').value = c.review.mode; $('#setReviewN').value = c.review.n;
-  $('#setAvModel').value = c.avatarModel || 'wan2.2-s2v'; $('#setAvRes').value = c.avatarResolution || '480P'; $('#setPAvatar').value = c.prices.avatarPerSec; $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
-  $('#setT2v').value = c.t2vModel || 'wan2.7-t2v'; $('#setPT2v').value = c.prices.t2vPerSec;
-  $('#setT2i').value = c.t2iModel || 'wan2.6-t2i'; $('#setI2v').value = c.i2vModel || 'wan2.6-i2v-flash'; $('#setPFrame').value = c.prices.frame; $('#setPScene').value = c.prices.scenePerSec;
+  $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
+  $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
+  $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
+  $('#setT2i').value = c.t2iModel || 'wan2.6-t2i'; $('#setPFrame').value = c.prices.frame;
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
   const opts = sel => S.cats.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.name}</option>`).join('');
   $('#mapRows').innerHTML = S.roles.map(r => `<tr><td><b>${r.name}</b></td><td><select data-map1="${r.key}" style="width:auto">${opts(c.map[r.key][0])}</select></td><td><select data-map2="${r.key}" style="width:auto">${opts(c.map[r.key][1])}</select></td><td class="small muted">${esc(S.mapNotes[r.key] || '')}</td></tr>`).join('');
 }
 async function saveCfg() {
   const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, i2vModel: $('#setI2v').value, prices: { frame: $('#setPFrame').value, scenePerSec: $('#setPScene').value, avatarPerSec: $('#setPAvatar').value, t2vPerSec: $('#setPT2v').value }, t2vModel: $('#setT2v').value, avatarModel: $('#setAvModel').value, avatarResolution: $('#setAvRes').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
 $('#btnClearKey').onclick = async () => { if (!confirm('清除 API Key？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
+$('#btnClearAutodl').onclick = async () => { if (!confirm('清除 AutoDL 令牌？')) return; await api('POST', '/api/config', { clearAutodl: true }); refresh(); };
 $('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案接口正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
 $('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); $('#testOut').textContent = '配音接口正常'; } catch (e) { $('#testOut').textContent = e.message; } };
 $('#btnTestFf').onclick = async () => { $('#ffOut').textContent = '测试中…'; try { await saveCfg(); const r = await api('POST', '/api/test/ffmpeg'); $('#ffOut').textContent = `${r.version}　字幕功能：${r.subtitles ? '有' : '没有'}　看下面的图，中文能正常显示就没问题：`; $('#ffImg').src = r.image; $('#ffImg').classList.remove('hide'); } catch (e) { $('#ffOut').textContent = e.message; } };
@@ -872,7 +872,7 @@ async function openScenes(gaps) {
 }
 function drawScenes() {
   if (!SC.open) return;
-  const pr = S.config.prices || { frame: 0.2, scenePerSec: 0.15 }, mock = !S.config.hasKey;
+  const pr = S.config.prices || { frame: 0.2, h3PerSec: 0.04 }, mock = !S.config.hasKey && !S.config.hasAutodl;
   const live = SC.gaps.filter(g => !g.skip && !isFollower(g)), sc = g => g.sceneId ? SC.scenes[g.sceneId] : null;
   const needFrame = live.filter(g => !sc(g) || ['failed', 'framing'].includes(sc(g).status) && !sc(g).frame);
   const ready = live.filter(g => sc(g)?.status === 'frame');
@@ -884,7 +884,7 @@ function drawScenes() {
     const frame = s?.frame ? `<img src="/media/${encodeURIComponent(s.frame)}?${s.frame}" alt="首帧" style="width:100%;border-radius:6px;display:block">` : `<div class="sth" style="width:100%;height:auto;aspect-ratio:9/16">${g.state === 'describing' ? 'AI 正在写画面描述…' : st === 'framing' ? '正在画首帧…' : '还没有首帧'}</div>`;
     const video = st === 'done' && s.materialId ? `<video src="/media/${encodeURIComponent(S.materials.find(m => m.id === s.materialId)?.file || '')}" controls muted playsinline style="width:100%;border-radius:6px"></video>` : '';
     const followers = SC.gaps.filter(x => x.shareWith === g.i).length;
-    const badge = `<span class="flag n">第 ${g.i + 1} 段${followers ? ` · 还有 ${followers} 句共用` : ''}</span>` + (g.skip ? '<span class="flag n">不要了</span>' : st === 'video' ? `<span class="flag a">视频生成中，已等 ${Math.round((Date.now() - s.submittedAt) / 60000)} 分钟（一般 1–5 分钟）</span>` : st === 'done' ? '<span class="flag g">已生成，进了素材库</span>' : st === 'failed' ? `<span class="flag r">失败：${esc(s.error)}</span>` : st === 'frame' ? '<span class="flag g">首帧好了，满意就生成视频</span>' : '');
+    const badge = `<span class="flag n">第 ${g.i + 1} 段${followers ? ` · 还有 ${followers} 句共用` : ''}</span>` + (g.skip ? '<span class="flag n">不要了</span>' : st === 'video' ? `<span class="flag a">视频生成中，已等 ${Math.round((Date.now() - s.submittedAt) / 60000)} 分钟（一般几分钟）</span>` : st === 'done' ? '<span class="flag g">已生成，进了素材库</span>' : st === 'failed' ? `<span class="flag r">失败：${esc(s.error)}</span>` : st === 'frame' ? '<span class="flag g">首帧好了，满意就生成视频</span>' : '');
     const locked = st === 'video' || st === 'done';
     return `<div class="gen-item" style="display:grid;grid-template-columns:150px 1fr;gap:14px;${g.skip ? 'opacity:.5' : ''}"><div>${video || frame}</div><div>
       <div class="meta"><span class="role">${esc(g.seg.role)}</span>${badge}</div><div style="font-size:14px;margin-bottom:8px">${esc(g.seg.text)}</div>
@@ -904,8 +904,8 @@ function drawScenes() {
   $('#drawer').innerHTML = `<div class="dh"><div class="spread"><b>AI 补画面（${live.length} 段）</b><button class="btn tiny" id="scClose">关闭（生成中的会继续）</button></div>
     <div class="small muted" style="margin-top:6px">先看首帧，满意了再生成视频，免得白花钱。生成好的视频会自动进素材库（来源「AI 生成」），并换到对应的句子上，下次出片也能用。${mock ? '<br><b style="color:var(--amber)">模拟模式：首帧是色块，视频是首帧推近，不花钱。填 Key 后才是真的 AI 画面。</b>' : ''}</div>
     <div class="row" style="margin-top:10px"><button class="btn" id="scAllFrames" ${needFrame.length ? '' : 'disabled'}>生成全部首帧（${needFrame.length} 张${aiFrames && !mock ? `，约 ¥${(aiFrames * pr.frame).toFixed(2)}` : ''}）</button>
-    <button class="btn primary" id="scAllGo" ${ready.length ? '' : 'disabled'}>确认首帧，生成 ${ready.length} 段视频（共 ${secs} 秒${mock ? '' : `，约 ¥${(secs * pr.scenePerSec).toFixed(2)}`}）</button></div></div>
-    <div class="db">${SC.gaps.map(card).join('')}<p class="small muted">单价按「设置」里填的估算，以百炼账单为准。</p></div>`;
+    <button class="btn primary" id="scAllGo" ${ready.length ? '' : 'disabled'}>确认首帧，生成 ${ready.length} 段视频（共 ${secs} 秒${mock ? '' : `，约 ¥${(secs * pr.h3PerSec).toFixed(2)}`}）</button></div></div>
+    <div class="db">${SC.gaps.map(card).join('')}<p class="small muted">视频用 MiniMax H3 生成，单价按「设置」里填的估算，以 AutoDL 账单为准。</p></div>`;
 }
 $('#drawer').addEventListener('input', e => { const t = e.target.closest('[data-g]'); if (t && SC.open && (t.dataset.k === 'prompt' || t.dataset.k === 'motion')) SC.gaps[+t.dataset.g][t.dataset.k] = t.value; });
 $('#drawer').addEventListener('change', e => {
@@ -1159,11 +1159,11 @@ function genForm() {
   const keep = $('#gImgLib').value; $('#gImgLib').innerHTML = '<option value="">（不用素材库的）</option>' + lib.map(m => `<option value="${m.id}">${esc(catName(m.cat))} · ${esc(m.name)}</option>`).join(''); $('#gImgLib').value = keep;
   const mode = segVal('gMode');
   $('#gModeHint').textContent = GMODE_HINT[mode];
-  $('#gImgWrap').classList.toggle('hide', mode !== 'i2v'); $('#gResWrap').classList.toggle('hide', mode !== 't2v');
+  $('#gImgWrap').classList.toggle('hide', mode !== 'i2v'); $('#gResWrap').classList.toggle('hide', mode === 'frame');
   $('#gProdWrap').classList.toggle('hide', !$('#gCat').value.startsWith('product|'));
   const pr = S.config.prices || {}, d = +segVal('gDur'), n = +segVal('gCount');
-  const per = mode === 't2v' ? d * pr.t2vPerSec * (segVal('gRes') === '1080P' ? 1.7 : 1) : mode === 'i2v' ? d * pr.scenePerSec : pr.frame;
-  $('#gCost').textContent = S.config.hasKey ? `约 ¥${(per * n).toFixed(2)}${mode === 'frame' ? '（这是画首帧的钱，确认后生成视频再按秒算）' : ''}，以百炼账单为准` : '模拟模式：不花钱，生成的是色块示意';
+  const per = mode === 't2v' || mode === 'i2v' ? d * pr.h3PerSec : pr.frame;
+  $('#gCost').textContent = mode === 'frame' ? (S.config.hasKey ? `约 ¥${(per * n).toFixed(2)}（画首帧的钱，确认后生成视频再按秒算），以百炼账单为准` : '模拟模式：不花钱，生成的是色块示意') : S.config.hasAutodl ? `约 ¥${(per * n).toFixed(2)}（MiniMax H3），以 AutoDL 账单为准` : S.config.hasKey ? '还没填 AutoDL 令牌：设置 → AI 视频（MiniMax H3）' : '模拟模式：不花钱，生成的是色块示意';
 }
 ['#gMode', '#gDur', '#gRes', '#gCount'].forEach(id => $(id).addEventListener('segchange', genForm));
 $('#gCat').onchange = genForm;
@@ -1205,7 +1205,7 @@ async function renderGen() {
     const m = sc.materialId && S.materials.find(x => x.id === sc.materialId);
     const media = m ? `<video src="/media/${encodeURIComponent(m.file)}" controls muted playsinline style="width:100%;border-radius:6px;background:#000"></video>` : sc.frame ? `<img src="/media/${encodeURIComponent(sc.frame)}" style="width:100%;border-radius:6px">` : `<div class="sth" style="width:100%;height:auto;aspect-ratio:9/16">${sc.status === 'video' ? '生成中…' : ''}</div>`;
     return `<div class="gen-item" style="display:grid;grid-template-columns:120px 1fr;gap:12px"><div>${media}</div><div>
-      <div class="meta">${st(sc)}<span class="flag n">${modeName[sc.mode] || ''} · ${sc.duration} 秒${sc.mode === 't2v' ? ' · ' + sc.resolution : ''}</span>${sc.cost ? `<span class="flag n">约 ¥${sc.cost.toFixed(2)}</span>` : ''}</div>
+      <div class="meta">${st(sc)}<span class="flag n">${modeName[sc.mode] || ''} · ${sc.duration} 秒${sc.mode !== 'frame' && sc.resolution ? ' · ' + String(sc.resolution).replace(/\D/g, '') + 'p' : ''}</span>${sc.cost ? `<span class="flag n">约 ¥${sc.cost.toFixed(2)}</span>` : ''}</div>
       <div style="font-size:14px;margin-bottom:4px">${esc(sc.title)}</div>
       <div class="small muted" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${esc(sc.prompt)}</div>
       <div class="small muted" style="margin-top:4px">${sc.cat ? '放进：' + esc(catName(sc.cat)) + (sc.sub ? ' / ' + esc(sc.sub) : '') : '没选分类，好了放进「待整理」'} · ${new Date(sc.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>

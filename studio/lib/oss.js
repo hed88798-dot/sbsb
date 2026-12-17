@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const BASE = 'https://dashscope.aliyuncs.com';
+const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 
 export async function upload(cfg, file, model) {
   const r = await fetch(`${BASE}/api/v1/uploads?action=getPolicy&model=${encodeURIComponent(model)}`, {

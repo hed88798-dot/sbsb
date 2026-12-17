@@ -139,7 +139,7 @@ export async function labelRoles(cfg, sentences, product) {
   } catch {}
   return sentences.map(guess);
 }
-function guessRole(s, i, product) {
+export function guessRole(s, i, product) {
   if (/小黄车|下单|点击|私信|关注|评论区/.test(s)) return '结尾';
   if (/用法|混饮|拌料|每\s*\d|连用|休药/.test(s)) return '用法';
   if (/工厂|车间|生产线|企业|品牌/.test(s)) return '企业实力';

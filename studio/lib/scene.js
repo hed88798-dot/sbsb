@@ -1,9 +1,10 @@
 // AI 场景：写画面描述 → 万相文生图出首帧 → 万相图生视频。没有 Key 时用本地画面模拟，流程照样能跑通。
 import fs from 'node:fs';
 import { run } from './ff.js';
+import * as h3 from './h3.js';
 import { chat } from './ai.js';
 
-const BASE = 'https://dashscope.aliyuncs.com';
+const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 export const FRAME_SIZE = '1008*1792'; // 竖屏 9:16，总像素在 wan2.6 文生图允许的范围内
 
 async function call(cfg, method, url, body, headers = {}) {
@@ -61,19 +62,12 @@ export async function polish(cfg, { text, catName, sub, animal, productName }) {
   return { prompt: out.trim().replace(/^["“]|["”]$/g, ''), mock: false };
 }
 
-// 文生视频：直接按提示词生成（异步任务）。wan2.7 用 resolution + ratio，更早的模型用 size
-export async function submitT2V(cfg, { prompt, duration, resolution, seed }) {
-  if (!cfg.apiKey) return { taskId: 'mock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mock: true };
-  const model = cfg.t2vModel || 'wan2.7-t2v', res = resolution || '720P';
-  const size = res === '1080P' ? '1080*1920' : res === '480P' ? '480*832' : '720*1280';
-  const parameters = model.startsWith('wan2.7') ? { resolution: res, ratio: '9:16' } : { size };
-  const r = await call(cfg, 'POST', '/api/v1/services/aigc/video-generation/video-synthesis', {
-    model, input: { prompt, negative_prompt: NEGATIVE },
-    parameters: { ...parameters, duration, prompt_extend: true, watermark: false, ...(seed ? { seed: seed % 2147483647 } : {}) }
-  }, { 'X-DashScope-Async': 'enable' });
-  const taskId = r?.output?.task_id;
-  if (!taskId) throw new Error('文生视频没有返回任务号：' + JSON.stringify(r).slice(0, 200));
-  return { taskId, mock: false };
+// 文生视频：MiniMax H3（AutoDL.Art）直接按提示词生成。都没填（既没百炼 Key 也没 AutoDL 令牌）时走模拟
+const videoMock = cfg => !cfg.autodlToken && !cfg.apiKey;
+export async function submitT2V(cfg, { prompt, duration, resolution }) {
+  if (videoMock(cfg)) return { taskId: 'mock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mock: true };
+  const r = await h3.submit(cfg, 't2v', { prompt: `${prompt}\n竖屏 9:16，写实，不要出现：${NEGATIVE}`, duration, resolution });
+  return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
 // 2. 文生图出首帧（wan2.6-t2i 同步调用），存成 jpg
@@ -96,18 +90,11 @@ export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
   return { mock: false };
 }
 
-// 3. 提交图生视频任务（异步），返回任务号
-export async function submitVideo(cfg, { frameJpg, motion, duration }) {
-  if (!cfg.apiKey) return { taskId: 'mock_' + Date.now(), mock: true };
-  const b64 = fs.readFileSync(frameJpg).toString('base64');
-  const r = await call(cfg, 'POST', '/api/v1/services/aigc/video-generation/video-synthesis', {
-    model: cfg.i2vModel || 'wan2.6-i2v-flash',
-    input: { img_url: `data:image/jpeg;base64,${b64}`, prompt: motion },
-    parameters: { resolution: cfg.i2vResolution || '720P', duration, audio: false, prompt_extend: true, watermark: false }
-  }, { 'X-DashScope-Async': 'enable' });
-  const taskId = r?.output?.task_id;
-  if (!taskId) throw new Error('图生视频没有返回任务号：' + JSON.stringify(r).slice(0, 200));
-  return { taskId, mock: false };
+// 3. 用一张图（首帧或产品图）生成视频：MiniMax H3（AutoDL.Art）
+export async function submitVideo(cfg, { frameJpg, motion, duration, resolution }) {
+  if (videoMock(cfg)) return { taskId: 'mock_' + Date.now(), mock: true };
+  const r = await h3.submit(cfg, 'i2v', { prompt: `以参考图为画面主体和第一帧，${motion}。竖屏 9:16，写实，镜头平稳，保持参考图里的物体外观、包装和文字不变，不要出现：${NEGATIVE}`, duration, imageFile: frameJpg, resolution });
+  return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
 // 4. 查任务。完成后把视频下载到本地
@@ -125,13 +112,5 @@ export async function checkVideo(cfg, scene, outMp4) {
       '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', outMp4]);
     return { status: 'SUCCEEDED' };
   }
-  const r = await call(cfg, 'GET', `/api/v1/tasks/${scene.taskId}`);
-  const st = r?.output?.task_status;
-  if (st === 'SUCCEEDED') {
-    const url = r.output.video_url;
-    if (!url) throw new Error('任务完成了但没有视频地址');
-    await download(url, outMp4);
-  }
-  if (st === 'FAILED' || st === 'CANCELED' || st === 'UNKNOWN') return { status: st, error: r?.output?.message || r?.output?.code || '生成失败' };
-  return { status: st };
+  return h3.check(cfg, scene.taskId, outMp4);
 }

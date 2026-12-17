@@ -8,6 +8,7 @@ import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
 import { renderJob, probeMaterial, grabFrames } from './lib/render.js';
 import * as director from './lib/director.js';
+import * as h3 from './lib/h3.js';
 import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, PROFILE, BLOCK_RISKS, catName, roleKey } from './lib/taxonomy.js';
 import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
@@ -18,7 +19,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.6.0';
+export const VERSION = '2.7.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -41,7 +42,12 @@ config.visionModel = config.visionModel && config.visionModel !== 'qwen-vl-plus'
 config.prices = { frame: 0.2, scenePerSec: 0.15, ...(config.prices || {}) };
 let scenes = load('scenes', []);
 config.prices.avatarPerSec = config.prices.avatarPerSec ?? 0.5;
-config.prices.t2vPerSec = config.prices.t2vPerSec ?? 0.6; // 文生视频 720P 参考价，以百炼账单为准 // 万相数字人 480P 参考价，以百炼账单为准
+config.prices.t2vPerSec = config.prices.t2vPerSec ?? 0.6;
+// v2.7 起视频生成都用 MiniMax H3（AutoDL.Art），参考价 768p 高峰 0.04 元/秒，以 AutoDL 账单为准
+if (!config.prices.h3PerSec) { config.prices.h3PerSec = 0.04; config.prices.scenePerSec = config.prices.t2vPerSec = config.prices.avatarPerSec = 0.04; }
+config.h3 = { ...h3.DEFAULT_WORKFLOWS, ...(config.h3 || {}) };
+config.h3Resolution = config.h3Resolution || '768';
+config.autodlToken = config.autodlToken || '';
 config.voice = normId(config.voice || 'Cherry');
 let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
 let presenters = load('presenters', []); // 数字人形象
@@ -65,7 +71,8 @@ jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error =
 // 排队和等数字人的任务，重启后接着做
 save('jobs', jobs);
 
-const publicConfig = () => ({ ...config, apiKey: config.apiKey ? '已填写（' + config.apiKey.slice(0, 5) + '…' + config.apiKey.slice(-4) + '）' : '', hasKey: !!config.apiKey });
+const mask = k => k ? '已填写（' + k.slice(0, 5) + '…' + k.slice(-4) + '）' : '';
+const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, h3Defaults: h3.DEFAULT_WORKFLOWS });
 
 // ---------- 小工具 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
@@ -103,8 +110,9 @@ async function ownToVersions(scripts, product) {
   if (!list.length) throw new Error('还没有填企业文案');
   return Promise.all(list.map(async (text, k) => {
     const sents = text.replace(/\s*\n\s*/g, '').split(/(?<=[。！？!?；;])/).map(x => x.trim()).filter(Boolean);
-    const roles = await ai.labelRoles(config, sents, product);
-    return { title: `企业文案 第 ${k + 1} 篇`, own: true, paragraphs: sents.map((t, i) => ({ role: roles[i] || '痛点', text: t, issues: sentenceIssues(t) })) };
+    // AI 分镜时由 AI 通读全文自己判断每句的作用，这里不再单独标；按规则配画面时才先猜一下
+    const roles = useAI() ? sents.map(() => '') : await ai.labelRoles(config, sents, product);
+    return { title: `企业文案 第 ${k + 1} 篇`, own: true, paragraphs: sents.map((t, i) => ({ role: roles[i] || '', text: t, issues: sentenceIssues(t) })) };
   }));
 }
 async function getVersions(body, { count, avoid, seed }) {
@@ -178,8 +186,10 @@ function pumpProfiles() {
       try {
         frames = await grabFrames(config, m, FRAME_DIR);
         const d = await director.profile(config, frames, { fileName: m.fileName || m.name, duration: m.duration, isImage: m.type === 'image', products });
+        const used = d._model; delete d._model;
         applyProfile(m, d);
-        m.ai = { state: 'done', at: Date.now(), mock: !config.apiKey };
+        m.ai = { state: 'done', at: Date.now(), mock: !config.apiKey, model: used };
+        if (used) save('config', config);
       } catch (e) { m.ai = { state: 'failed', error: e.message }; console.error(e); }
       frames.forEach(f => fs.rmSync(f, { force: true }));
       profBusy--; save('materials', materials); pumpProfiles();
@@ -203,7 +213,7 @@ async function planVideo(paragraphs, { product, nature, account, usage, seed, sh
     if (useAI()) { try { sb = await director.storyboard(config, { paragraphs: paras, product, nature, map: config.map, libSummary: libSummary(product) }); note = sb.fallback || ''; } catch (e) { note = 'AI 分镜没成功（' + e.message.slice(0, 40) + '），改按句子切'; } }
     if (!sb) sb = { shots: plan.splitSentences(paras) };
   }
-  const segs = sb.shots.map(x => ({ ...x }));
+  const segs = sb.shots.map((x, i) => ({ ...x, role: x.role || ai.guessRole(x.text, i, product) }));
   if (!useAI()) return { segments: plan.assign(segs, { product, materials, account, usage, seed, map: config.map }), note, ai: false };
   // AI 挑：每个镜头给前 8 条候选（规则排好的），让 AI 读档案选；冲突了按规则顺延
   const usable = plan.usableFor(product, materials);
@@ -327,7 +337,7 @@ async function pollAvatars() {
         if (next && !running) {
           const r = await avatar.submit(config, { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio), resolution: config.avatarResolution || '480P' });
           Object.assign(next, { status: 'running', taskId: r.taskId, submittedAt: Date.now() });
-          if (!r.mock) job.avatarCost = (job.avatarCost || 0) + next.dur * config.prices.avatarPerSec;
+          if (!r.mock) job.avatarCost = (job.avatarCost || 0) + Math.ceil(next.dur) * config.prices.h3PerSec;
         }
         const done = job.avatar.pieces.filter(p => p.status === 'done').length;
         job.step = `数字人生成中（${done}/${job.avatar.pieces.length} 段，每段约 5–10 分钟）`;
@@ -370,7 +380,12 @@ const routes = {
     const next = { ...config };
     for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 't2vModel', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
     if (body.voice) next.voice = normId(body.voice);
-    if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); next.prices = { frame: n('frame'), scenePerSec: n('scenePerSec'), avatarPerSec: n('avatarPerSec'), t2vPerSec: n('t2vPerSec') }; }
+    if (body.visionModel !== undefined && String(body.visionModel).trim() !== config.visionModel) next.visionWorking = '';
+    if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); const v = n('h3PerSec'); next.prices = { frame: n('frame'), h3PerSec: v, scenePerSec: v, avatarPerSec: v, t2vPerSec: v }; }
+    if (body.h3) next.h3 = Object.fromEntries(Object.keys(h3.DEFAULT_WORKFLOWS).map(k => [k, String(body.h3[k] || '').trim() || h3.DEFAULT_WORKFLOWS[k]]));
+    if (body.h3Resolution) next.h3Resolution = String(body.h3Resolution).replace(/\D/g, '') === '480' ? '480' : '768';
+    if (typeof body.autodlToken === 'string' && body.autodlToken.trim() && !body.autodlToken.startsWith('已填写')) next.autodlToken = body.autodlToken.trim().replace(/^Bearer\s+/i, '');
+    if (body.clearAutodl) next.autodlToken = '';
     if (body.map) next.map = { ...next.map, ...body.map };
     if (body.storyboard) next.storyboard = body.storyboard === 'rule' ? 'rule' : 'ai';
     if (body.review) next.review = { mode: ['all', 'sample', 'none'].includes(body.review.mode) ? body.review.mode : 'sample', n: Math.max(1, Number(body.review.n) || 2) };
@@ -515,7 +530,7 @@ const routes = {
     if (body.cat && !CATS.some(c => c.id === body.cat)) throw new Error('分类不对');
     if (body.cat === 'product' && !productById(body.productId)) throw new Error('产品类素材要选是哪个产品的');
     const count = Math.min(4, Math.max(1, Number(body.count) || 1)), duration = Math.min(15, Math.max(2, Math.round(Number(body.duration) || 5)));
-    const base = { origin: 'gen', mode, title: String(body.title || body.text || prompt).trim().slice(0, 24), text: String(body.text || ''), prompt, motion: prompt, duration, resolution: body.resolution || '720P',
+    const base = { origin: 'gen', mode, title: String(body.title || body.text || prompt).trim().slice(0, 24), text: String(body.text || ''), prompt, motion: prompt, duration, resolution: String(body.resolution || config.h3Resolution || '768').replace(/\D/g, '') || '768',
       cat: body.cat || '', sub: body.sub || '', animal: body.animal || '', productId: body.cat === 'product' ? body.productId : null, cost: 0, error: '' };
     const made = [];
     for (let k = 0; k < count; k++) {
@@ -524,7 +539,7 @@ const routes = {
         if (mode === 't2v') {
           const r = await scene.submitT2V(config, { prompt, duration, resolution: sc.resolution, seed: Date.now() + k * 7919 });
           Object.assign(sc, { taskId: r.taskId, submittedAt: Date.now(), status: 'video' });
-          if (!r.mock) sc.cost = duration * config.prices.t2vPerSec * (sc.resolution === '1080P' ? 1.7 : 1);
+          if (!r.mock) sc.cost = (r.seconds || duration) * config.prices.h3PerSec;
         } else {
           // 首帧：用上传的图、素材库里的图，或者先让 AI 画（画好要人看过再生成视频）
           const jpg = `${sc.id}_f.jpg`, abs = path.join(MEDIA, jpg);
@@ -534,9 +549,9 @@ const routes = {
           else throw new Error('图生视频要先选一张图');
           sc.frame = jpg; sc.status = 'frame';
           if (mode === 'i2v') {
-            const r = await scene.submitVideo(config, { frameJpg: abs, motion: prompt, duration });
+            const r = await scene.submitVideo(config, { frameJpg: abs, motion: prompt, duration, resolution: sc.resolution });
             Object.assign(sc, { taskId: r.taskId, submittedAt: Date.now(), status: 'video' });
-            if (!r.mock) sc.cost += duration * config.prices.scenePerSec;
+            if (!r.mock) sc.cost += (r.seconds || duration) * config.prices.h3PerSec;
           }
         }
       } catch (e) { Object.assign(sc, { status: 'failed', error: e.message }); }
@@ -579,7 +594,7 @@ const routes = {
     if (body.motion) sc.motion = String(body.motion);
     const r = await scene.submitVideo(config, { frameJpg: path.join(MEDIA, sc.frame), motion: sc.motion, duration: sc.duration });
     Object.assign(sc, { taskId: r.taskId, submittedAt: Date.now(), status: 'video', error: '' });
-    if (!r.mock) sc.cost += sc.duration * config.prices.scenePerSec;
+    if (!r.mock) sc.cost += (r.seconds || sc.duration) * config.prices.h3PerSec;
     save('scenes', scenes); pollScenes(); return sc;
   },
   'GET /api/scenes': async (body, q) => {

@@ -12,7 +12,7 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small>v2.6 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small>v2.7 · 本机运行</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <button data-page="batch" aria-current="page">批量生产</button>
@@ -195,7 +195,7 @@
           <li>每个形象都要有本人的书面授权，授权书请企业自己留存。</li>
           <li>数字人可以讲解养殖知识、介绍产品，不能以兽医、专家、技术员的身份推荐、证明产品效果，也不要穿白大褂。</li>
           <li>成片会带「AI 生成」标识。</li>
-          <li>数字人按生成的秒数计费（480P 约 0.5 元/秒，以百炼账单为准）。同样的形象说同样的话，生成过一次就会复用，不重复收费。</li>
+          <li>数字人用 MiniMax H3 对口型，按生成的秒数计费（768p 参考 0.04 元/秒，以 AutoDL 账单为准），每段最长 14 秒，长的会自动分段。同样的形象说同样的话，生成过一次就会复用，不重复收费。</li>
           <li>每段最长 18 秒，长口播会分几段生成，每段要 5–10 分钟，同一时间只生成 1 段。</li></ul></div>
       </div>
     </section>
@@ -258,12 +258,12 @@
           </div>
           <div class="grid2f" style="margin-top:12px">
             <div><div class="q">每段多长</div><div class="seg-group" id="gDur"><button data-v="3">3 秒</button><button data-v="5" aria-pressed="true">5 秒</button><button data-v="8">8 秒</button><button data-v="10">10 秒</button></div></div>
-            <div id="gResWrap"><div class="q">清晰度</div><div class="seg-group" id="gRes"><button data-v="720P" aria-pressed="true">720P</button><button data-v="1080P">1080P</button></div></div>
+            <div id="gResWrap"><div class="q">清晰度</div><div class="seg-group" id="gRes"><button data-v="768" aria-pressed="true">768p</button><button data-v="480">480p（快、便宜）</button></div></div>
             <div><div class="q">一次生成几条</div><div class="seg-group" id="gCount"><button data-v="1" aria-pressed="true">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
           </div>
           <div class="step-foot" style="margin-top:14px"><span class="small muted" id="gCost"></span><button class="btn primary" id="gGo">开始生成</button></div>
         </div>
-        <div class="panel"><div class="spread"><h3>生成记录</h3><span class="small muted" id="gCount2"></span></div><p class="hint">一般 1–5 分钟。可以离开这个页面，生成好的会自动放进素材库，来源标「AI 生成」。</p><div id="gList"></div></div>
+        <div class="panel"><div class="spread"><h3>生成记录</h3><span class="small muted" id="gCount2"></span></div><p class="hint">用 MiniMax H3 生成，一般几分钟。可以离开这个页面，生成好的会自动放进素材库，来源标「AI 生成」。</p><div id="gList"></div></div>
       </div>
     </section>
 
@@ -297,21 +297,18 @@
       <div class="panel" style="margin-bottom:16px"><h3>文案段落用哪类素材</h3><p class="hint">按规则配画面时，每句话先按这张表去找分类；AI 分镜时，这张表也会告诉 AI 企业的习惯。</p>
         <table class="plain map"><thead><tr><th>文案段落</th><th>先找</th><th>找不到再找</th><th>说明</th></tr></thead><tbody id="mapRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button></div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>AI 场景</h3><p class="hint">素材库里没有合适画面时用。先用文生图画首帧，确认后再用图生视频生成（720P、无声）。单价只用来估算花费，请按百炼账单里的实际价格改。</p>
+      <div class="panel" style="margin-bottom:16px"><h3>AI 视频（MiniMax H3 · AutoDL）</h3>
+        <p class="hint">AI 补画面、AI 生成素材、数字人口播，都用 MiniMax H3 生成，走 AutoDL.Art 的接口。令牌在 <b>autodl.art → 令牌管理</b> 里创建，<b>分组选 ComfyUI</b>。工作流 ID 在 AutoDL.Art 对应工作流页面右侧抽屉里能看到，一般不用改。单价只用来估算，以 AutoDL 账单为准。</p>
+        <label class="field"><span>AutoDL 令牌</span><div class="row"><input type="password" id="setAutodl" placeholder="粘贴令牌（不用加 Bearer）"><button class="btn" id="btnClearAutodl">清除</button></div></label>
         <div class="grid2f">
-          <label class="field" style="margin:0"><span>画首帧的模型</span><input type="text" id="setT2i"></label>
-          <label class="field" style="margin:0"><span>生成视频的模型</span><input type="text" id="setI2v"></label>
-          <label class="field" style="margin:0"><span>文生视频的模型（AI 生成素材）</span><input type="text" id="setT2v"></label>
-          <label class="field" style="margin:0"><span>文生视频单价（元/秒，720P）</span><input type="number" step="0.01" min="0" id="setPT2v"></label>
+          <label class="field" style="margin:0"><span>文生视频的工作流</span><input type="text" id="setH3t2v"></label>
+          <label class="field" style="margin:0"><span>用图生成视频的工作流（产品图、首帧）</span><input type="text" id="setH3i2v"></label>
+          <label class="field" style="margin:0"><span>数字人对口型的工作流</span><input type="text" id="setH3avatar"></label>
+          <label class="field" style="margin:0"><span>清晰度</span><select id="setH3Res"><option value="768">768p（推荐）</option><option value="480">480p（快、便宜）</option></select></label>
+          <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPH3"></label>
+          <label class="field" style="margin:0"><span>画首帧的模型（图片，百炼）</span><input type="text" id="setT2i"></label>
           <label class="field" style="margin:0"><span>首帧单价（元/张）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
-          <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPScene"></label>
-        </div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>数字人与声音复刻</h3>
-        <div class="grid2f">
-          <label class="field" style="margin:0"><span>数字人模型</span><input type="text" id="setAvModel"></label>
-          <label class="field" style="margin:0"><span>数字人清晰度</span><select id="setAvRes"><option value="480P">480P（便宜）</option><option value="720P">720P</option></select></label>
-          <label class="field" style="margin:0"><span>数字人单价（元/秒，只用来估算）</span><input type="number" step="0.01" min="0" id="setPAvatar"></label>
-          <label class="field" style="margin:0"><span>复刻声音用的配音模型</span><input type="text" id="setClone"></label>
+          <label class="field" style="margin:0"><span>复刻声音用的配音模型（百炼）</span><input type="text" id="setClone"></label>
         </div>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>出片审看</h3><p class="hint">批量出片后，哪些要有人看一遍再发。</p>

@@ -1,7 +1,7 @@
 // 音色库：系统音色 + 自己复刻的声音。不同音色走不同的合成接口。
 import fs from 'node:fs';
 
-const BASE = 'https://dashscope.aliyuncs.com';
+const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 
 // 通义千问3-TTS 的系统音色（走 multimodal-generation 接口）
 export const SYSTEM_VOICES = [
