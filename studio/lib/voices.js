@@ -39,7 +39,19 @@ async function download(url, out) {
 }
 
 // 合成一句话。entry 是音色库里的一条
+// 百炼偶尔会临时出错（比如 500「Receive batching backend response failed」、限流 429、网络断开），等一下再试就好
+const TRANSIENT = /（5\d\d）|（429）|batching|backend|Throttling|timeout|timed out|fetch failed|ECONNRESET|socket|下载配音失败/i;
 export async function synth(cfg, entry, text, outFile) {
+  const waits = [2000, 5000, 12000];
+  for (let k = 0; ; k++) {
+    try { return await synthOnce(cfg, entry, text, outFile); }
+    catch (e) {
+      if (k >= waits.length || !TRANSIENT.test(e.message)) throw k ? new Error(`${e.message}（已自动重试 ${k} 次）`) : e;
+      await new Promise(r => setTimeout(r, waits[k]));
+    }
+  }
+}
+async function synthOnce(cfg, entry, text, outFile) {
   if (entry.engine === 'qwen3') {
     const r = await call(cfg, '/api/v1/services/aigc/multimodal-generation/generation', { model: cfg.ttsModel || 'qwen3-tts-flash', input: { text, voice: entry.voice, language_type: 'Chinese' } });
     const url = r?.output?.audio?.url;

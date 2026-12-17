@@ -101,12 +101,18 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
   // 1. 配音（做过就不重做）
   if (!job.audioDone) {
     job.segAudio = [];
+    if (job.audioVoice !== voice?.id) { for (const f of fs.readdirSync(dir)) if (/^a\d{3}(_raw)?\.wav$/.test(f)) fs.rmSync(path.join(dir, f), { force: true }); }
+    job.audioVoice = voice?.id;
     for (let i = 0; i < n; i++) {
       onStep(`配音 ${i + 1}/${n}`, 5 + 35 * i / n);
       const raw = path.join(dir, `a${String(i).padStart(3, '0')}_raw.wav`);
-      await tts(cfg, job.segments[i].text, voice, raw);
       const wav = path.join(dir, `a${String(i).padStart(3, '0')}.wav`);
-      await run(cfg.ffmpeg, ['-y', '-i', raw, '-af', `apad=pad_dur=${PAD}`, '-ar', '44100', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
+      // 重新合成时，已经配好的句子直接用，不重复花钱
+      const done = fs.existsSync(wav) && fs.statSync(wav).size > 1000 && job.audioVoice === voice?.id;
+      if (!done) {
+        await tts(cfg, job.segments[i].text, voice, raw);
+        await run(cfg.ffmpeg, ['-y', '-i', raw, '-af', `apad=pad_dur=${PAD}`, '-ar', '44100', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
+      }
       job.segAudio.push({ file: path.basename(wav), dur: await duration(cfg, wav) });
     }
     job.audioDone = true;

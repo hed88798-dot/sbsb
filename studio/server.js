@@ -19,7 +19,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.8.0';
+export const VERSION = '2.8.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -853,6 +853,14 @@ const routes = {
   },
   'DELETE /api/accounts': async (body, q) => { accounts = accounts.filter(a => a.id !== q.get('id')); save('accounts', accounts); return { ok: true }; },
   'GET /api/job': async (body, q) => jobs.find(j => j.id === q.get('id')) || null,
+  // 合成失败的重新来：已经配好的句子、生成好的数字人片段都会接着用，不重复花钱
+  'POST /api/jobs/retry': async body => {
+    const j = jobs.find(x => x.id === body.id); if (!j) throw new Error('这条成片不存在');
+    if (j.status !== 'failed') throw new Error('只有合成失败的才能重新合成');
+    if (j.avatar?.pieces) j.avatar.pieces.forEach(p => { if (p.status === 'failed') { p.status = 'new'; delete p.taskId; delete p.error; } });
+    Object.assign(j, { status: 'queued', error: '', step: '排队中', progress: 0, retries: (j.retries || 0) + 1 });
+    save('jobs', jobs); pump(); return j;
+  },
   'DELETE /api/jobs': async (body, q) => {
     const j = jobs.find(x => x.id === q.get('id'));
     if (j && j.output) { try { fs.unlinkSync(path.join(OUTPUTS, j.output)); } catch {} }

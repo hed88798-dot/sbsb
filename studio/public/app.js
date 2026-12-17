@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.8.0';
+const APP_VERSION = '2.8.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -510,7 +510,7 @@ async function pollSingle() {
   const j = await api('GET', '/api/job?id=' + SD.jobId);
   if (!j) return;
   $('#sPreview').innerHTML = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls playsinline style="width:100%;max-width:320px;aspect-ratio:9/16;background:#000;border-radius:8px"></video><div class="row" style="margin-top:8px"><a class="btn" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a><button class="btn" onclick="go('videos')">去成片页</button></div>`
-    : j.status === 'failed' ? `<div class="err">${esc(j.error)}</div>` : `<div>${esc(j.step || '排队中')}</div><div class="pbar" style="width:100%;background:var(--pine-soft);margin-top:8px"><i style="width:${j.progress || 0}%"></i></div>`;
+    : j.status === 'failed' ? `<div class="err">${esc(j.error)}</div><button class="btn primary" style="margin-top:10px" data-retry="${j.id}">重新合成</button><div class="small muted" style="margin-top:4px">已经配好的句子、生成好的数字人片段会接着用，不重复花钱</div>` : `<div>${esc(j.step || '排队中')}</div><div class="pbar" style="width:100%;background:var(--pine-soft);margin-top:8px"><i style="width:${j.progress || 0}%"></i></div>`;
   if (j.status === 'queued' || j.status === 'running') setTimeout(pollSingle, 1500); else refresh();
 }
 $('#sNew').onclick = () => { Object.assign(SD, { versions: [], paragraphs: [], segments: [], checks: [], max: 1, jobId: null }); $('#sEdit').classList.add('hide'); $('#sTitle').value = ''; $('#sPreview').textContent = '合成后在这里播放。'; goStep(1); };
@@ -518,6 +518,12 @@ $('#sNew').onclick = () => { Object.assign(SD, { versions: [], paragraphs: [], s
 /* =========================================================
    成片与审看
    ========================================================= */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-retry]'); if (!b) return;
+  b.disabled = true;
+  try { await api('POST', '/api/jobs/retry', { id: b.dataset.retry }); toast('已重新排队合成'); await refresh(); if (SD.jobId === b.dataset.retry) pollSingle(); }
+  catch (err) { toast(err.message, 5000); b.disabled = false; }
+});
 function renderVideos() {
   const fa = $('#vAccount').value, list = S.jobs.filter(j => !fa || j.account === fa);
   $('#vCount').textContent = `${list.length} 条`;
@@ -526,7 +532,7 @@ function renderVideos() {
     <div class="vgrid" style="margin-top:12px">${rv.map(j => `<div class="vcard"><video src="/outputs/${encodeURIComponent(j.output)}" controls preload="metadata" playsinline></video><b>${esc(j.title)}</b><div class="small muted">${esc(accName(j.account))}</div><div class="row" style="margin-top:8px"><button class="btn tiny primary" data-rv="passed" data-id="${j.id}">通过</button><button class="btn tiny" data-rv="returned" data-id="${j.id}">退回</button></div></div>`).join('')}</div></div>` : '';
   $('#vGrid').innerHTML = list.length ? list.map(j => {
     const media = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls preload="metadata" playsinline></video>`
-      : `<div class="ph">${j.status === 'failed' ? '<span>合成失败</span>' : `<span>${esc(j.step || '排队中')}</span><div class="pbar"><i style="width:${j.progress || 0}%"></i></div>${j.status === 'avatar' ? '<span class="small">可以关掉页面，好了会自动合成</span>' : ''}`}</div>`;
+      : `<div class="ph">${j.status === 'failed' ? `<span>合成失败</span><span class="small" style="padding:0 10px;text-align:center">${esc(String(j.error || '').slice(0, 80))}</span><button class="btn tiny primary" data-retry="${j.id}">重新合成</button>` : `<span>${esc(j.step || '排队中')}</span><div class="pbar"><i style="width:${j.progress || 0}%"></i></div>${j.status === 'avatar' ? '<span class="small">可以关掉页面，好了会自动合成</span>' : ''}`}</div>`;
     const rvTag = j.review === 'pending' ? '<span class="flag a">待审看</span>' : j.review === 'passed' ? '<span class="flag g">已审看</span>' : j.review === 'returned' ? '<span class="flag r">已退回</span>' : '';
     return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
       ${j.status === 'done' ? videoExtra(j) : ''}
