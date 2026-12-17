@@ -84,7 +84,7 @@ export function featuresOf(j, { materials, accounts, voiceName }) {
     '文案来源': { own: '企业自己的', ref: '仿写', ai: 'AI 写' }[j.mode] || '未记录',
     '开头方式': hookType(j.paragraphs?.[0]?.text || j.script),
     '开头画面': j.avatarMode && j.avatarMode !== 'none' ? '数字人' : !m0 ? '纯色底' : m0.source === 'AI 生成' ? 'AI 场景' : ({ farm: '养殖场景', animal: '动物特写', product: '产品', people: '人员出镜', brand: '企业与品牌', misc: '空镜' }[m0.cat] || '其他'),
-    '数字人': { full: '全程', ends: '开头和结尾' }[j.avatarMode] || '不用',
+    '数字人': { full: '纯数字人口播', ends: '数字人混剪', mix: '数字人混剪' }[j.avatarMode] || '素材混剪',
     '音色': voiceName(j.voice) || '—',
     '时长': band(j.duration),
     '平台': acc ? { douyin: '抖音', kuaishou: '快手', shipinhao: '视频号' }[acc.plat] : '未指定'

@@ -142,3 +142,13 @@
 .shot-edit{display:flex;gap:6px;margin-top:6px}
 .shot-edit input{flex:1;font-size:13px}
 .plist{padding-bottom:70px}
+.libtype{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.libtype .seg-group{width:auto}
+.ways{display:flex;flex-direction:column;gap:4px;font-size:13px;margin-top:4px}
+.ways label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.ways input{width:auto;margin:0}
+.avbar{display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
+.avbar .seg-group{width:auto}
+#sPresenterWrap{min-width:240px}
+.srow.av .sth{outline:2px solid var(--pine);outline-offset:-2px}
+.avtag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--pine);color:#fff;margin-left:6px}

@@ -154,11 +154,12 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
   return { output: outName, duration: Math.round(total * 10) / 10 };
 }
 
-// 哪几句用数字人：全程 = 每一句；开头和结尾 = 第一句、最后一句，以及标成开头、结尾的句子
+// 哪几句用数字人：纯数字人口播 = 每一句；数字人混剪 = 分镜表里开了「数字人」的镜头（旧版的「开头和结尾」按老规则）
 export function avatarSegments(job) {
   const n = job.segments.length;
   if (job.avatarMode === 'full') return job.segments.map((_, i) => i);
-  if (job.avatarMode === 'ends') return job.segments.map((s, i) => (i === 0 || i === n - 1 || /开头|结尾|下单|引导/.test(s.role || '')) ? i : -1).filter(i => i >= 0);
+  if (job.avatarMode === 'mix' && job.segments.some(s => typeof s.avatar === 'boolean')) return job.segments.map((s, i) => s.avatar ? i : -1).filter(i => i >= 0);
+  if (job.avatarMode === 'ends' || job.avatarMode === 'mix') return job.segments.map((s, i) => (i === 0 || i === n - 1 || /开头|结尾|下单|引导/.test(s.role || '')) ? i : -1).filter(i => i >= 0);
   return [];
 }
 

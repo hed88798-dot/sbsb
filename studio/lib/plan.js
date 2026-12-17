@@ -67,7 +67,8 @@ export function usageFrom(jobs) {
 // 先按「这个镜头要的大类」（分镜表给的，或按段落作用对应），再看小类、可用方向、关键词、景别、画质、使用次数和账号冷却
 export function usableFor(product, materials) {
   const animals = animalsOf(product);
-  return materials.filter(m => m.status === 'ok').filter(m => {
+  // 图片不直接剪进视频（只拿来当首帧生成视频），自动配画面只用视频素材
+  return materials.filter(m => m.status === 'ok' && m.type !== 'image').filter(m => {
     if (m.cat === 'product' || m.productId) return product && m.productId === product.id;
     if (m.animal && animals.length && !animals.includes(m.animal)) return false;
     return true;
@@ -132,7 +133,7 @@ export function candidates(seg, { product, materials, account, usage = {}, map =
   const animals = animalsOf(product);
   const w = wantOf(seg, map);
   const want = cat || w.first;
-  return materials.filter(m => m.status === 'ok' && m.cat === want)
+  return materials.filter(m => m.status === 'ok' && m.cat === want && m.type !== 'image')
     .filter(m => (m.cat === 'product' || m.productId) ? (product && m.productId === product.id) : true)
     .map(m => {
       const keys = Object.keys(usage).filter(k => k.startsWith(m.id + '@'));

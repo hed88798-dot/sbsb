@@ -12,7 +12,7 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small>v2.7.1 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small>v2.8 · 本机运行</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <button data-page="batch" aria-current="page">批量生产</button>
@@ -60,9 +60,9 @@
           <div class="learn" id="bVoices" style="margin:0"></div>
         </div>
         <div class="wide2">
-          <div class="q">数字人出镜<small>数字人按秒计费、生成一段要 5–10 分钟</small></div>
-          <div class="seg-group" id="bAvatar"><button data-v="none" aria-pressed="true">不用</button><button data-v="ends">开头和结尾</button><button data-v="full">全程</button><button data-v="mix">混着用</button></div>
-          <div id="bPresenterWrap" class="hide" style="margin-top:10px"><label class="field" style="margin:0"><span>用哪个形象</span><select id="bPresenter"></select></label></div>
+          <div class="q">出片方式<small>数字人按秒计费，一段要等几分钟；数字人只能讲解、介绍产品，不能以兽医、专家身份推荐</small></div>
+          <div class="seg-group" id="bAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button><button data-v="rotate">三种轮换（做对比）</button></div>
+          <div id="bPresenterWrap" class="hide" style="margin-top:10px"><label class="field" style="margin:0"><span>数字人形象（用数字人的那几条，配音自动换成这个形象的默认音色）</span><select id="bPresenter"></select></label></div>
         </div>
         <div class="wide2"><div class="q">文案从哪来</div><div class="small muted">在下面选。企业自己的文案贴几篇就出几条；仿写和 AI 写按左边选的条数出。</div></div>
       </div>
@@ -77,7 +77,7 @@
     <section class="page" id="page-studio">
       <div class="stepper" id="stepper">
         <button data-step="1"><span class="n">1</span><span class="lbl"><b>文案</b><small>定方向、写文案、查风险</small></span></button>
-        <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>每个镜头配什么画面</small></span></button>
+        <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>出片方式、每个镜头的画面</small></span></button>
         <button data-step="3"><span class="n">3</span><span class="lbl"><b>声音与形象</b><small>配音音色、数字人出镜</small></span></button>
         <button data-step="4"><span class="n">4</span><span class="lbl"><b>生成与预览</b><small>确认后出片</small></span></button>
       </div>
@@ -104,20 +104,18 @@
         </div>
       </div>
       <div class="step" id="step2">
+        <div class="panel" style="margin-bottom:14px"><div class="avbar"><div><div class="q" style="margin-top:0">出片方式</div><div class="seg-group" id="sAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button></div></div>
+          <div id="sPresenterWrap" class="hide"><label class="field" style="margin:0"><span>数字人形象</span><select id="sPresenter"></select></label></div></div>
+          <div class="small muted" id="sAvatarNote" style="margin-top:8px"></div></div>
         <div class="panel"><div class="spread"><div><h3>分镜表</h3><p class="hint" style="margin:0">每个镜头都可以换画面、改画面要求、拆成两个或和下一个合并。改完文案想重来，点「重新出分镜」。</p></div><div class="row"><button class="btn tiny primary hide" id="sAiAll">AI 补画面</button><button class="btn tiny" id="sReassign">重新出分镜</button></div></div><div id="sShots" style="margin-top:10px"></div></div>
         <div class="step-foot"><button class="btn" data-back="1">上一步</button><button class="btn primary" id="toStep3">下一步：声音</button></div>
       </div>
       <div class="step" id="step3">
-        <div class="two">
-          <div class="panel"><h3>配音</h3><p class="hint">音色在「音色库」里管理，也可以复刻自己的声音。</p>
+        <div>
+          <div class="panel"><h3>配音</h3><p class="hint">音色在「音色库」里管理，也可以复刻自己的声音。用了数字人时，默认用这个形象绑定的音色（在「数字人形象」里设置），也可以在这里换。</p>
             <label class="field"><span>音色</span><select id="sVoice"></select></label>
             <button class="btn" id="sListen">试听第一句</button> <span class="small muted" id="sListenMsg"></span>
             <audio id="sAudio" controls class="hide" style="display:block;margin-top:10px"></audio>
-          </div>
-          <div class="panel"><h3>数字人出镜</h3><p class="hint">数字人只能讲解、介绍产品，不能以兽医、专家身份推荐。</p>
-            <div class="seg-group" id="sAvatar"><button data-v="none" aria-pressed="true">不用</button><button data-v="ends">开头和结尾</button><button data-v="full">全程</button></div>
-            <label class="field" style="margin-top:12px"><span>用哪个形象</span><select id="sPresenter"></select></label>
-            <div class="small muted" id="sAvatarNote"></div>
           </div>
         </div>
         <div class="step-foot"><button class="btn" data-back="2">上一步</button><button class="btn primary" id="toStep4">下一步：生成</button></div>
@@ -216,6 +214,7 @@
 
     <!-- ============ 素材库 ============ -->
     <section class="page" id="page-assets">
+      <div class="libtype"><div class="seg-group" id="libType"><button data-v="video" aria-pressed="true">视频素材</button><button data-v="image">图片</button></div><span class="small muted" id="libTypeHint">视频素材用来混剪出片。</span></div>
       <div class="kpis" id="aKpis" style="margin-top:0"></div>
       <div class="lib">
         <div class="tree" id="tree"></div>
@@ -229,7 +228,7 @@
             <input type="text" id="fSearch" placeholder="搜名称、简介、关键词" style="width:170px">
             <select id="fSort"><option value="new">最近上传</option><option value="least">用得最少</option><option value="most">用得最多</option></select>
             <span style="flex:1"></span>
-            <button class="btn primary" id="btnUpload">上传素材</button>
+            <button class="btn primary" id="btnUpload">上传视频</button>
           </div>
           <div id="libMain"></div>
         </div>
@@ -250,10 +249,10 @@
           <div class="row" style="margin-top:12px"><button class="btn" id="gPolish">AI 润色提示词</button><span class="small muted" id="gPolishMsg"></span></div>
           <label class="field" style="margin-top:12px"><span>提示词（会发给视频模型，可以直接改；不润色就用上面的描述）</span><textarea class="plain" id="gPrompt" rows="5"></textarea></label>
           <div class="q" style="margin-top:6px">怎么生成</div>
-          <div class="seg-group" id="gMode"><button data-v="t2v" aria-pressed="true">直接生成视频</button><button data-v="i2v">用一张图生成</button><button data-v="frame">先出首帧，看过再生成</button></div>
+          <div class="seg-group" id="gMode"><button data-v="t2v" aria-pressed="true">直接生成视频（推荐）</button><button data-v="i2v">用真实图片当首帧</button><button data-v="frame">AI 画首帧（兜底）</button></div>
           <div class="small muted" id="gModeHint" style="margin-top:6px"></div>
           <div id="gImgWrap" class="hide" style="margin-top:10px">
-            <div class="row"><button class="btn" id="gImgUp">上传图片</button><span class="small muted">或者从素材库选：</span><select id="gImgLib" style="width:auto;max-width:260px"></select></div>
+            <div class="row"><span class="small muted">从素材库的图片里选：</span><select id="gImgLib" style="width:auto;max-width:260px"></select><span class="small muted">或</span><button class="btn" id="gImgUp">上传一张</button></div>
             <div id="gImgPrev" style="margin-top:8px"></div><input type="file" id="gImgFile" accept="image/*" class="hide">
           </div>
           <div class="grid2f" style="margin-top:12px">

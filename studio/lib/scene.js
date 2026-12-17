@@ -30,8 +30,8 @@ export async function describe(cfg, { text, role, product, catName, sub, animal,
   try {
     const raw = await chat(cfg, [
       { role: 'system', content: `你给兽药企业的竖屏短视频写 B-roll 画面描述。根据口播的一句话，设计一个真实、干净、能配这句话的画面。
-要求：写实摄影风格，像手机实拍的养殖场；光线自然；画面里不要出现文字、字幕、logo、品牌包装、人脸特写；动物必须健康、精神好，绝对不要出现病态、死亡、伤口、粪便、血迹；不要出现兽医、专家、白大褂；不要出现药瓶药盒（产品画面另有素材）。
-只输出 JSON：{"prompt":"给文生图的中文描述，60–120 字，写清楚场景、主体、景别、光线、竖构图","motion":"给图生视频的镜头运动，20–40 字，如 镜头缓慢向前推进，鸡群低头喝水，水线微微晃动"}` },
+要求：${DOC_STYLE}；描述里只写看得到的东西，不要写「柔光」「光影」「氛围」「虚化」「质感」这类摄影修饰词；画面里不要出现文字、字幕、logo、品牌包装、人脸特写；动物必须健康、精神好，绝对不要出现病态、死亡、伤口、粪便、血迹；不要出现兽医、专家、白大褂；不要出现药瓶药盒（产品画面另有素材）。
+只输出 JSON：{"prompt":"给文生图的中文描述，60–120 字，写清楚场景、主体、动作、景别、竖构图，末尾加上：手机实拍，纪实风格","motion":"给图生视频的镜头运动，20–40 字，如 镜头缓慢向前推进，鸡群低头喝水，水线微微晃动"}` },
       { role: 'user', content: `口播这一句：${text}\n段落作用：${role || ''}\n${visual ? `分镜表里这个镜头的画面要求：${visual}（按这个来写）\n` : ''}希望的素材分类：${catName}${sub ? ' / ' + sub : ''}\n动物：${animal || (product?.animals || '不限')}` }
     ], { json: true });
     const d = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
@@ -42,20 +42,22 @@ function mockDescribe({ text, catName, sub, animal }) {
   const a = animal || '鸡';
   const place = a === '猪' ? '干净明亮的猪舍' : '干净明亮的鸡舍';
   return {
-    prompt: `写实摄影，竖构图，${place}，${sub || catName || '养殖场景'}，健康的${a === '猪' ? '育肥猪' : '肉鸡'}，自然光从窗户照进来，中景，画面干净，没有文字和标志。（模拟模式：填 Key 后由 AI 按这句话写：${text.slice(0, 20)}）`,
-    motion: '镜头缓慢向前推进，动物自然走动，光影轻微变化'
+    prompt: `手机实拍，纪实风格，竖构图，${place.replace('干净明亮的', '普通的')}，${sub || catName || '养殖场景'}，健康的${a === '猪' ? '育肥猪' : '肉鸡'}，舍内日常光线，中景，背景清楚，没有文字和标志。（模拟模式：填 Key 后由 AI 按这句话写：${text.slice(0, 20)}）`,
+    motion: '固定机位，动物自然走动、低头喝水吃料'
   };
 }
 
 // AI 生成素材：把企业随手写的描述润色成一段给视频模型的提示词（画面 + 镜头运动）
-export const NEGATIVE = '文字，字幕，水印，logo，品牌标志，病死动物，病态，伤口，血迹，粪便，白大褂，药瓶特写，模糊，变形，画面闪烁';
+export const NEGATIVE = '文字，字幕，水印，logo，品牌标志，病死动物，病态，伤口，血迹，粪便，白大褂，药瓶特写，模糊，变形，画面闪烁，电影感，广告大片，艺术滤镜，背景虚化，光斑，丁达尔光，过度调色';
+// 兽药电商视频最要紧的是真实：所有画面都按「养殖场里随手实拍」来写
+export const DOC_STYLE = '纪实实拍：像养殖户或技术员用手机、固定机位在真实养殖场里随手拍的视频；普通日常光线（舍内灯光或阴天自然光），不打光、不逆光、不要光斑和光束；正常景深，背景清楚不虚化；不调色，不要电影感、广告大片感；场景和物品就是普通养殖场里真实的样子，可以有点杂乱，不摆拍';
 export async function polish(cfg, { text, catName, sub, animal, productName }) {
   const raw = String(text || '').trim();
-  const fallback = `写实风格，竖构图，手机实拍质感。${raw}。${animal ? '画面中的' + animal + '健康、精神好。' : ''}自然光，画面干净，没有文字和标志。镜头缓慢推进，主体有自然的小动作。`;
+  const fallback = `手机实拍，纪实风格，竖构图。${raw}。${animal ? '画面中的' + animal + '健康、精神好。' : ''}养殖场日常光线，背景清楚不虚化，没有文字和标志。固定机位或手持轻微晃动，主体有自然的小动作。`;
   if (!cfg.apiKey) return { prompt: fallback + '（模拟模式：填 Key 后由 AI 润色）', mock: true };
   const out = await chat(cfg, [
     { role: 'system', content: `你是短视频 B-roll 素材的提示词编辑。把用户对画面的简单描述，润色成一段给 AI 视频模型的中文提示词，用于畜禽养殖、兽药企业的竖屏短视频。
-要求：80–200 字；写清楚 场景、主体、动作、景别、光线、镜头运动（如 缓慢推进、横移、跟拍、固定机位），写实摄影风格、竖构图；动物必须健康、精神好；不要出现文字、字幕、logo、品牌包装、人脸特写、兽医或专家形象、白大褂、病态或死亡的动物、伤口血迹；保留用户描述里的关键要素，不要加用户没提的产品名。
+要求：80–200 字；写清楚 场景、主体、动作、景别、镜头运动（优先 固定机位、手持跟拍、缓慢推进），竖构图；风格必须是${DOC_STYLE}；不要写「柔光」「光影」「氛围」「虚化」「电影感」「质感」这类修饰词；动物必须健康、精神好；不要出现文字、字幕、logo、品牌包装、人脸特写、兽医或专家形象、白大褂、病态或死亡的动物、伤口血迹；保留用户描述里的关键要素，不要加用户没提的产品名。
 只输出润色后的提示词本身，不要解释，不要加引号。` },
     { role: 'user', content: `用户描述：${raw}${catName ? `\n素材分类：${catName}${sub ? ' / ' + sub : ''}` : ''}${animal ? `\n动物：${animal}` : ''}${productName ? `\n（这是「${productName}」的产品素材，产品外观以用户描述为准）` : ''}` }
   ]);
@@ -66,7 +68,7 @@ export async function polish(cfg, { text, catName, sub, animal, productName }) {
 const videoMock = cfg => !cfg.autodlToken && !cfg.apiKey;
 export async function submitT2V(cfg, { prompt, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mock: true };
-  const r = await h3.submit(cfg, 't2v', { prompt: `${prompt}\n竖屏 9:16，写实，不要出现：${NEGATIVE}`, duration, resolution });
+  const r = await h3.submit(cfg, 't2v', { prompt: `${prompt}\n${DOC_STYLE}。竖屏 9:16。不要出现：${NEGATIVE}`, duration, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
@@ -81,7 +83,8 @@ export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
   }
   const res = await fetch(MINIMAX_BASE + '/v1/images/generations', {
     method: 'POST', headers: { Authorization: `Bearer ${cfg.minimaxKey.replace(/^Bearer\s+/i, '')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: cfg.frameModel || 'MiniMax-H3-Image', prompt: `${prompt}\n竖屏构图，写实摄影。画面里不要出现：${NEGATIVE}`, size: '1080x1920', n: 1, response_format: 'url', output_format: 'jpeg' }),
+    // 关掉 MiniMax 自带的提示词增强（它会把描述扩写成广告大片）；1K 档就够当首帧，比 1080×1920 省钱
+    body: JSON.stringify({ model: cfg.frameModel || 'MiniMax-H3-Image', prompt: `${prompt}\n${DOC_STYLE}。竖屏构图。画面里不要出现：${NEGATIVE}`, disable_prompt_enhanced: true, aspect_ratio: '9:16', area: '1K', n: 1, response_format: 'url', output_format: 'jpeg' }),
     signal: AbortSignal.timeout(600000) // 官方建议客户端至少等 600 秒；接口不幂等，不自动重试
   });
   const text = await res.text();
@@ -102,7 +105,7 @@ export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
 // 3. 用一张图（首帧或产品图）生成视频：MiniMax H3（AutoDL.Art）
 export async function submitVideo(cfg, { frameJpg, motion, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now(), mock: true };
-  const r = await h3.submit(cfg, 'i2v', { prompt: `以参考图为画面主体和第一帧，${motion}。竖屏 9:16，写实，镜头平稳，保持参考图里的物体外观、包装和文字不变，不要出现：${NEGATIVE}`, duration, imageFile: frameJpg, resolution });
+  const r = await h3.submit(cfg, 'i2v', { prompt: `以参考图为画面主体和第一帧，${motion}。${DOC_STYLE}。竖屏 9:16，保持参考图里的场景、物体外观、包装和文字不变，不要出现：${NEGATIVE}`, duration, imageFile: frameJpg, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
