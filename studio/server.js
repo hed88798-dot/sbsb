@@ -19,7 +19,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.7.0';
+export const VERSION = '2.7.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -48,6 +48,8 @@ if (!config.prices.h3PerSec) { config.prices.h3PerSec = 0.04; config.prices.scen
 config.h3 = { ...h3.DEFAULT_WORKFLOWS, ...(config.h3 || {}) };
 config.h3Resolution = config.h3Resolution || '768';
 config.autodlToken = config.autodlToken || '';
+config.minimaxKey = config.minimaxKey || '';
+config.frameModel = config.frameModel || 'MiniMax-H3-Image'; // 画首帧：MiniMax 官方图片模型
 config.voice = normId(config.voice || 'Cherry');
 let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
 let presenters = load('presenters', []); // 数字人形象
@@ -72,7 +74,7 @@ jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error =
 save('jobs', jobs);
 
 const mask = k => k ? '已填写（' + k.slice(0, 5) + '…' + k.slice(-4) + '）' : '';
-const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, h3Defaults: h3.DEFAULT_WORKFLOWS });
+const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, h3Defaults: h3.DEFAULT_WORKFLOWS });
 
 // ---------- 小工具 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
@@ -386,6 +388,9 @@ const routes = {
     if (body.h3Resolution) next.h3Resolution = String(body.h3Resolution).replace(/\D/g, '') === '480' ? '480' : '768';
     if (typeof body.autodlToken === 'string' && body.autodlToken.trim() && !body.autodlToken.startsWith('已填写')) next.autodlToken = body.autodlToken.trim().replace(/^Bearer\s+/i, '');
     if (body.clearAutodl) next.autodlToken = '';
+    if (typeof body.minimaxKey === 'string' && body.minimaxKey.trim() && !body.minimaxKey.startsWith('已填写')) next.minimaxKey = body.minimaxKey.trim().replace(/^Bearer\s+/i, '');
+    if (body.clearMinimax) next.minimaxKey = '';
+    if (body.frameModel) next.frameModel = ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'].includes(body.frameModel) ? body.frameModel : 'MiniMax-H3-Image';
     if (body.map) next.map = { ...next.map, ...body.map };
     if (body.storyboard) next.storyboard = body.storyboard === 'rule' ? 'rule' : 'ai';
     if (body.review) next.review = { mode: ['all', 'sample', 'none'].includes(body.review.mode) ? body.review.mode : 'sample', n: Math.max(1, Number(body.review.n) || 2) };

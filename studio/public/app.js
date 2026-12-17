@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.7.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -799,18 +799,20 @@ function renderSettings() {
   $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
   $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
   $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
-  $('#setT2i').value = c.t2iModel || 'wan2.6-t2i'; $('#setPFrame').value = c.prices.frame;
+  $('#setFrameModel').value = c.frameModel || 'MiniMax-H3-Image'; $('#setPFrame').value = c.prices.frame;
+  $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
   const opts = sel => S.cats.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.name}</option>`).join('');
   $('#mapRows').innerHTML = S.roles.map(r => `<tr><td><b>${r.name}</b></td><td><select data-map1="${r.key}" style="width:auto">${opts(c.map[r.key][0])}</select></td><td><select data-map2="${r.key}" style="width:auto">${opts(c.map[r.key][1])}</select></td><td class="small muted">${esc(S.mapNotes[r.key] || '')}</td></tr>`).join('');
 }
 async function saveCfg() {
   const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
 $('#btnClearKey').onclick = async () => { if (!confirm('清除 API Key？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
+$('#btnClearMinimax').onclick = async () => { if (!confirm('清除 MiniMax Key？')) return; await api('POST', '/api/config', { clearMinimax: true }); refresh(); };
 $('#btnClearAutodl').onclick = async () => { if (!confirm('清除 AutoDL 令牌？')) return; await api('POST', '/api/config', { clearAutodl: true }); refresh(); };
 $('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案接口正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
 $('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); $('#testOut').textContent = '配音接口正常'; } catch (e) { $('#testOut').textContent = e.message; } };
@@ -1163,7 +1165,7 @@ function genForm() {
   $('#gProdWrap').classList.toggle('hide', !$('#gCat').value.startsWith('product|'));
   const pr = S.config.prices || {}, d = +segVal('gDur'), n = +segVal('gCount');
   const per = mode === 't2v' || mode === 'i2v' ? d * pr.h3PerSec : pr.frame;
-  $('#gCost').textContent = mode === 'frame' ? (S.config.hasKey ? `约 ¥${(per * n).toFixed(2)}（画首帧的钱，确认后生成视频再按秒算），以百炼账单为准` : '模拟模式：不花钱，生成的是色块示意') : S.config.hasAutodl ? `约 ¥${(per * n).toFixed(2)}（MiniMax H3），以 AutoDL 账单为准` : S.config.hasKey ? '还没填 AutoDL 令牌：设置 → AI 视频（MiniMax H3）' : '模拟模式：不花钱，生成的是色块示意';
+  $('#gCost').textContent = mode === 'frame' ? (S.config.hasMinimax ? `约 ¥${(per * n).toFixed(2)}（MiniMax-H3-Image 画首帧，确认后生成视频再按秒算），以 MiniMax 账单为准` : S.config.hasKey || S.config.hasAutodl ? '还没填 MiniMax Key：设置 → AI 视频 → MiniMax Key' : '模拟模式：不花钱，生成的是色块示意') : S.config.hasAutodl ? `约 ¥${(per * n).toFixed(2)}（MiniMax H3），以 AutoDL 账单为准` : S.config.hasKey ? '还没填 AutoDL 令牌：设置 → AI 视频（MiniMax H3）' : '模拟模式：不花钱，生成的是色块示意';
 }
 ['#gMode', '#gDur', '#gRes', '#gCount'].forEach(id => $(id).addEventListener('segchange', genForm));
 $('#gCat').onchange = genForm;

@@ -116,7 +116,7 @@
   - 数字人对口型（1 张照片 + 1 段配音）：`minimax_h3_image_audio_to_video`，每段最长 14 秒，长的自动分段
 - 清晰度 768p（默认）或 480p。单价默认 0.04 元/秒，只用来估算，以 AutoDL 账单为准。
 - 提交前会先读这个工作流的参数说明，自动把提示词、时长、竖屏分辨率、图片、音频填进对应的字段。
-- 「先出首帧」的首帧图片还是用百炼的文生图（图片模型，不是视频）。
+- 「先出首帧」的首帧图片（v2.7.1 起）用 **MiniMax-H3-Image**，走 MiniMax 官方接口 `api.minimax.cn`。在设置里填 **MiniMax Key**：在 platform.minimax.cn → 账户管理 → 接口密钥 里创建。可选 MiniMax-H3-Image（画质好）或 MiniMax-H3-Image-Highspeed（快）。按 MiniMax 账单计费，设置里的单价只用来估算。
 
 **看画面（AI 填素材档案）**
 - 百炼「业务空间」的 Key（sk-ws 开头）不一定开通了每个视觉模型。设置里的模型没权限时，会自动换 qwen3-vl-flash、qwen-vl-max、qwen-vl-plus 试，用通的会记住。

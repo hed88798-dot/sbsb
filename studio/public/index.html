@@ -12,7 +12,7 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small>v2.7 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small>v2.7.1 · 本机运行</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <button data-page="batch" aria-current="page">批量生产</button>
@@ -298,16 +298,17 @@
         <table class="plain map"><thead><tr><th>文案段落</th><th>先找</th><th>找不到再找</th><th>说明</th></tr></thead><tbody id="mapRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>AI 视频（MiniMax H3 · AutoDL）</h3>
-        <p class="hint">AI 补画面、AI 生成素材、数字人口播，都用 MiniMax H3 生成，走 AutoDL.Art 的接口。令牌在 <b>autodl.art → 令牌管理</b> 里创建，<b>分组选 ComfyUI</b>。工作流 ID 在 AutoDL.Art 对应工作流页面右侧抽屉里能看到，一般不用改。单价只用来估算，以 AutoDL 账单为准。</p>
-        <label class="field"><span>AutoDL 令牌</span><div class="row"><input type="password" id="setAutodl" placeholder="粘贴令牌（不用加 Bearer）"><button class="btn" id="btnClearAutodl">清除</button></div></label>
+        <p class="hint">AI 补画面、AI 生成素材、数字人口播的视频都用 MiniMax H3 生成，走 AutoDL.Art 的接口；「先出首帧」的首帧图片用 MiniMax-H3-Image，走 MiniMax 官方接口。令牌在 <b>autodl.art → 令牌管理</b> 里创建，<b>分组选 ComfyUI</b>。工作流 ID 在 AutoDL.Art 对应工作流页面右侧抽屉里能看到，一般不用改。单价只用来估算，以 AutoDL 账单为准。</p>
+        <label class="field"><span>AutoDL 令牌（生成视频用）</span><div class="row"><input type="password" id="setAutodl" placeholder="粘贴令牌（不用加 Bearer）"><button class="btn" id="btnClearAutodl">清除</button></div></label>
+        <label class="field"><span>MiniMax Key（画首帧用：MiniMax-H3-Image）</span><div class="row"><input type="password" id="setMinimax" placeholder="在 platform.minimax.cn → 账户管理 → 接口密钥 里创建"><button class="btn" id="btnClearMinimax">清除</button></div></label>
         <div class="grid2f">
           <label class="field" style="margin:0"><span>文生视频的工作流</span><input type="text" id="setH3t2v"></label>
           <label class="field" style="margin:0"><span>用图生成视频的工作流（产品图、首帧）</span><input type="text" id="setH3i2v"></label>
           <label class="field" style="margin:0"><span>数字人对口型的工作流</span><input type="text" id="setH3avatar"></label>
           <label class="field" style="margin:0"><span>清晰度</span><select id="setH3Res"><option value="768">768p（推荐）</option><option value="480">480p（快、便宜）</option></select></label>
           <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPH3"></label>
-          <label class="field" style="margin:0"><span>画首帧的模型（图片，百炼）</span><input type="text" id="setT2i"></label>
-          <label class="field" style="margin:0"><span>首帧单价（元/张）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
+          <label class="field" style="margin:0"><span>画首帧的模型（MiniMax）</span><select id="setFrameModel"><option value="MiniMax-H3-Image">MiniMax-H3-Image（画质好）</option><option value="MiniMax-H3-Image-Highspeed">MiniMax-H3-Image-Highspeed（快）</option></select></label>
+          <label class="field" style="margin:0"><span>首帧单价（元/张，只用来估算）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
           <label class="field" style="margin:0"><span>复刻声音用的配音模型（百炼）</span><input type="text" id="setClone"></label>
         </div>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>

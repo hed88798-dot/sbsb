@@ -5,7 +5,7 @@ import * as h3 from './h3.js';
 import { chat } from './ai.js';
 
 const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
-export const FRAME_SIZE = '1008*1792'; // 竖屏 9:16，总像素在 wan2.6 文生图允许的范围内
+export const FRAME_SIZE = '1008*1792'; // 首帧统一裁成竖屏 9:16
 
 async function call(cfg, method, url, body, headers = {}) {
   const res = await fetch(BASE + url, {
@@ -70,22 +70,31 @@ export async function submitT2V(cfg, { prompt, duration, resolution }) {
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
-// 2. 文生图出首帧（wan2.6-t2i 同步调用），存成 jpg
+// 2. 画首帧：MiniMax-H3-Image（MiniMax 官方接口，同步返回图片地址），存成 1008×1792 的 jpg
+// 文档：https://platform.minimax.cn/docs/api-reference/image-generation-h3-generations
+const MINIMAX_BASE = process.env.MINIMAX_BASE || 'https://api.minimax.cn';
 export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
-  if (!cfg.apiKey) {
+  if (!cfg.minimaxKey) {
+    if (cfg.apiKey || cfg.autodlToken) throw new Error('还没填 MiniMax 的 Key：设置 → AI 视频 → MiniMax Key（画首帧用）');
     await run(cfg.ffmpeg, ['-y', '-f', 'lavfi', '-i', `gradients=s=1008x1792:n=3:seed=${seed % 100000}:speed=0.01`, '-frames:v', '1', outJpg]);
     return { mock: true };
   }
-  const r = await call(cfg, 'POST', '/api/v1/services/aigc/multimodal-generation/generation', {
-    model: cfg.t2iModel || 'wan2.6-t2i',
-    input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
-    parameters: { size: FRAME_SIZE, n: 1, prompt_extend: true, watermark: false, seed: seed % 2147483647 }
+  const res = await fetch(MINIMAX_BASE + '/v1/images/generations', {
+    method: 'POST', headers: { Authorization: `Bearer ${cfg.minimaxKey.replace(/^Bearer\s+/i, '')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: cfg.frameModel || 'MiniMax-H3-Image', prompt: `${prompt}\n竖屏构图，写实摄影。画面里不要出现：${NEGATIVE}`, size: '1080x1920', n: 1, response_format: 'url', output_format: 'jpeg' }),
+    signal: AbortSignal.timeout(600000) // 官方建议客户端至少等 600 秒；接口不幂等，不自动重试
   });
-  const url = r?.output?.choices?.[0]?.message?.content?.find(c => c.image)?.image || r?.output?.results?.[0]?.url;
-  if (!url) throw new Error('文生图没有返回图片：' + JSON.stringify(r).slice(0, 200));
+  const text = await res.text();
+  let j; try { j = JSON.parse(text); } catch { j = null; }
+  const item = j?.data?.[0];
+  if (!res.ok || !item?.url) {
+    const msg = item?.error?.message || j?.error?.message || j?.base_resp?.status_msg || j?.message || text.slice(0, 200);
+    if (res.status === 401 || res.status === 403) throw new Error(`MiniMax Key 不对或没有权限（${res.status}）：${msg}`);
+    throw new Error(`MiniMax 画首帧失败（${res.status}）：${msg}`);
+  }
   const tmp = outJpg + '.src';
-  await download(url, tmp);
-  await run(cfg.ffmpeg, ['-y', '-i', tmp, '-q:v', '3', outJpg]);
+  await download(item.url, tmp);
+  await run(cfg.ffmpeg, ['-y', '-i', tmp, '-vf', 'scale=1008:1792:force_original_aspect_ratio=increase,crop=1008:1792', '-q:v', '3', outJpg]);
   fs.unlinkSync(tmp);
   return { mock: false };
 }
