@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { run } from './ff.js';
 import { synth, findVoice } from './voices.js';
 
-const BASE = 'https://dashscope.aliyuncs.com';
+const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 const NATURE = {
   kepu: { name: '科普', goal: '讲养殖知识，建立专业信任，产品可以不出现或只露品牌，结尾引导关注' },
   yinliu: { name: '引流', goal: '获取客户线索，先给一半有用的答案，结尾引导私信或评论留言，产品点到为止' },
@@ -11,7 +11,7 @@ const NATURE = {
 };
 const BANDS = { '15-30': [15, 30], '30-60': [30, 60], '60-90': [60, 90] };
 
-async function post(cfg, url, body) {
+export async function post(cfg, url, body) {
   const res = await fetch(BASE + url, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
@@ -27,8 +27,8 @@ async function post(cfg, url, body) {
   return json;
 }
 
-export async function chat(cfg, messages, { json = false } = {}) {
-  const body = { model: cfg.textModel, messages, temperature: 0.9 };
+export async function chat(cfg, messages, { json = false, temperature = 0.9 } = {}) {
+  const body = { model: cfg.textModel, messages, temperature };
   if (json) body.response_format = { type: 'json_object' };
   const r = await post(cfg, '/compatible-mode/v1/chat/completions', body);
   return r.choices?.[0]?.message?.content || '';
@@ -39,7 +39,7 @@ export async function testText(cfg) {
   return t.trim();
 }
 
-function parseJson(s) {
+export function parseJson(s) {
   try { return JSON.parse(s); } catch {}
   const m = s.match(/\{[\s\S]*\}/);
   if (m) { try { return JSON.parse(m[0]); } catch {} }

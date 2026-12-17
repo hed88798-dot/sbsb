@@ -12,7 +12,7 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small>v2.5 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small>v2.6 · 本机运行</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <button data-page="batch" aria-current="page">批量生产</button>
@@ -77,7 +77,7 @@
     <section class="page" id="page-studio">
       <div class="stepper" id="stepper">
         <button data-step="1"><span class="n">1</span><span class="lbl"><b>文案</b><small>定方向、写文案、查风险</small></span></button>
-        <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>每句话配什么画面</small></span></button>
+        <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>每个镜头配什么画面</small></span></button>
         <button data-step="3"><span class="n">3</span><span class="lbl"><b>声音与形象</b><small>配音音色、数字人出镜</small></span></button>
         <button data-step="4"><span class="n">4</span><span class="lbl"><b>生成与预览</b><small>确认后出片</small></span></button>
       </div>
@@ -104,7 +104,7 @@
         </div>
       </div>
       <div class="step" id="step2">
-        <div class="panel"><div class="spread"><div><h3>每句话配什么画面</h3><p class="hint" style="margin:0">按「段落 → 素材分类」自动配好了。点「换画面」按分类挑。</p></div><div class="row"><button class="btn tiny primary hide" id="sAiAll">AI 补画面</button><button class="btn tiny" id="sReassign">重新自动配</button></div></div><div id="sShots" style="margin-top:10px"></div></div>
+        <div class="panel"><div class="spread"><div><h3>分镜表</h3><p class="hint" style="margin:0">每个镜头都可以换画面、改画面要求、拆成两个或和下一个合并。改完文案想重来，点「重新出分镜」。</p></div><div class="row"><button class="btn tiny primary hide" id="sAiAll">AI 补画面</button><button class="btn tiny" id="sReassign">重新出分镜</button></div></div><div id="sShots" style="margin-top:10px"></div></div>
         <div class="step-foot"><button class="btn" data-back="1">上一步</button><button class="btn primary" id="toStep3">下一步：声音</button></div>
       </div>
       <div class="step" id="step3">
@@ -225,7 +225,8 @@
             <select id="fProduct"></select>
             <select id="fSource"><option value="">全部来源</option><option>企业实拍</option><option>网上找的</option><option>AI 生成</option><option>其他</option></select>
             <select id="fOri"><option value="">竖屏和横屏</option><option value="v">竖屏</option><option value="h">横屏</option></select>
-            <input type="text" id="fSearch" placeholder="搜标签或文件名" style="width:150px">
+            <select id="fShot"><option value="">全部景别</option><option>远景</option><option>全景</option><option>中景</option><option>近景</option><option>特写</option></select>
+            <input type="text" id="fSearch" placeholder="搜名称、简介、关键词" style="width:170px">
             <select id="fSort"><option value="new">最近上传</option><option value="least">用得最少</option><option value="most">用得最多</option></select>
             <span style="flex:1"></span>
             <button class="btn primary" id="btnUpload">上传素材</button>
@@ -283,13 +284,17 @@
           <label class="field" style="margin:0"><span>默认音色</span><select id="setVoice"></select></label>
           <label class="field" style="margin:0"><span>文案模型</span><input type="text" id="setText"></label>
           <label class="field" style="margin:0"><span>配音模型</span><input type="text" id="setTts"></label>
-          <label class="field" style="margin:0"><span>看素材的模型（打标签、查风险）</span><input type="text" id="setVision"></label>
+          <label class="field" style="margin:0"><span>看素材的模型（AI 填素材档案）</span><input type="text" id="setVision"></label>
           <label class="field" style="margin:0"><span>语音转文字模型（参考视频）</span><input type="text" id="setAsr"></label>
         </div>
         <div class="row" style="margin-top:14px"><button class="btn primary" data-savecfg>保存</button><button class="btn" id="btnTestText">测试文案接口</button><button class="btn" id="btnTestTts">试听配音</button><button class="btn" id="btnClearKey">清除 Key</button></div>
         <div class="small muted" id="testOut" style="margin-top:10px"></div><audio id="ttsAudio" controls class="hide" style="margin-top:8px"></audio>
       </div>
-      <div class="panel" style="margin-bottom:16px"><h3>文案段落用哪类素材</h3><p class="hint">自动配画面时，每句话先按这张表去找分类，再看小类、标签、动物和使用次数。</p>
+      <div class="panel" style="margin-bottom:16px"><h3>怎么配画面</h3>
+        <div class="seg-group" id="setStoryboard"><button data-v="ai">AI 分镜（推荐）</button><button data-v="rule">按规则</button></div>
+        <p class="hint" style="margin-top:8px">AI 分镜：AI 先读整篇文案，按意思切成镜头、写出每个镜头要什么画面，再读素材档案（名称、简介、可用方向、关键词）从候选里挑素材，并写出理由。每条视频多两次文字模型调用。<br>按规则：按句子切，按下面这张表和关键词打分挑。没填 Key 时总是按规则。</p>
+        <div class="row" style="margin-top:4px"><button class="btn primary" data-savecfg>保存</button></div></div>
+      <div class="panel" style="margin-bottom:16px"><h3>文案段落用哪类素材</h3><p class="hint">按规则配画面时，每句话先按这张表去找分类；AI 分镜时，这张表也会告诉 AI 企业的习惯。</p>
         <table class="plain map"><thead><tr><th>文案段落</th><th>先找</th><th>找不到再找</th><th>说明</th></tr></thead><tbody id="mapRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>AI 场景</h3><p class="hint">素材库里没有合适画面时用。先用文生图画首帧，确认后再用图生视频生成（720P、无声）。单价只用来估算花费，请按百炼账单里的实际价格改。</p>

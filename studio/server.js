@@ -6,8 +6,9 @@ import path from 'node:path';
 import { ROOT, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
 import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
-import { renderJob, probeMaterial } from './lib/render.js';
-import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, catName, roleKey } from './lib/taxonomy.js';
+import { renderJob, probeMaterial, grabFrames } from './lib/render.js';
+import * as director from './lib/director.js';
+import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, PROFILE, BLOCK_RISKS, catName, roleKey } from './lib/taxonomy.js';
 import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
 import * as plan from './lib/plan.js';
@@ -17,7 +18,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.5.0';
+export const VERSION = '2.6.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -34,6 +35,8 @@ function preferFull(c) {
 preferFull(config);
 config.map = { ...DEFAULT_MAP, ...(config.map || {}) };
 config.review = config.review || { mode: 'sample', n: 2 };
+config.storyboard = config.storyboard || 'ai'; // 配画面：ai = AI 读全文出分镜再挑素材；rule = 按规则
+config.visionModel = config.visionModel && config.visionModel !== 'qwen-vl-plus' ? config.visionModel : 'qwen3-vl-plus';
 // AI 场景的单价只用来估算花费，以百炼账单为准，可在设置里改
 config.prices = { frame: 0.2, scenePerSec: 0.15, ...(config.prices || {}) };
 let scenes = load('scenes', []);
@@ -141,10 +144,96 @@ function overlapAll(items) {
   }
   return items;
 }
-function planItem(it, { product, usage, seed }) {
-  it.segments = plan.assign(plan.splitSentences(it.paragraphs.filter(p => p.text.trim())), { product, materials, account: it.account, usage, seed, map: config.map });
+async function planItem(it, { product, nature, usage, seed }) {
+  const r = await planVideo(it.paragraphs, { product, nature, account: it.account, usage, seed });
+  it.segments = r.segments; it.planNote = r.note; it.planAI = r.ai;
   it.shotSet = plan.shotSetOf(it.segments, materials);
   return it;
+}
+
+// ---------- 素材档案：AI 看画面填草稿（待整理的直接填；已在库里的只补空着的） ----------
+const FRAME_DIR = path.join(JOBS_DIR, '_frames');
+materials.forEach(m => { if (m.ai?.state === 'running') m.ai.state = 'queued'; });
+let profBusy = 0;
+const blank = v => v === '' || v == null || (Array.isArray(v) && !v.length);
+function applyProfile(m, d) {
+  const confirmed = m.status === 'ok';
+  for (const [k, v] of Object.entries(d)) {
+    if (blank(v)) continue;
+    if (k === 'tags') { m.tags = confirmed ? [...new Set([...(m.tags || []), ...v])] : v; continue; }
+    if (confirmed && k === 'cat') continue;
+    if (k === 'sub' && confirmed && d.cat !== m.cat) continue;
+    const nameIsFile = k === 'name' && (!m.name || m.name === m.fileName || /\.\w{2,4}$/.test(m.name));
+    if (!confirmed || blank(m[k]) || nameIsFile) m[k] = v;
+  }
+  if (m.cat !== 'product') m.productId = null;
+}
+function pumpProfiles() {
+  while (profBusy < 2) {
+    const m = materials.find(x => x.ai?.state === 'queued');
+    if (!m) return;
+    m.ai = { state: 'running' }; profBusy++;
+    (async () => {
+      let frames = [];
+      try {
+        frames = await grabFrames(config, m, FRAME_DIR);
+        const d = await director.profile(config, frames, { fileName: m.fileName || m.name, duration: m.duration, isImage: m.type === 'image', products });
+        applyProfile(m, d);
+        m.ai = { state: 'done', at: Date.now(), mock: !config.apiKey };
+      } catch (e) { m.ai = { state: 'failed', error: e.message }; console.error(e); }
+      frames.forEach(f => fs.rmSync(f, { force: true }));
+      profBusy--; save('materials', materials); pumpProfiles();
+    })();
+  }
+}
+pumpProfiles();
+
+// ---------- 配画面：AI 读全文出分镜表，规则先筛候选，AI 读素材档案挑一条 ----------
+function libSummary(product) {
+  const c = {};
+  for (const m of plan.usableFor(product, materials)) { const k = `${catName(m.cat)}${m.sub ? '/' + m.sub : ''}`; c[k] = (c[k] || 0) + 1; }
+  return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => `${k} ${v} 段`).join('，');
+}
+const useAI = () => !!config.apiKey && config.storyboard !== 'rule';
+// 一条视频：先出分镜，再挑素材。opts.shots 给了就不重新出分镜（只重新挑素材）
+async function planVideo(paragraphs, { product, nature, account, usage, seed, shots }) {
+  const paras = paragraphs.filter(p => String(p.text || '').trim());
+  let sb = shots ? { shots } : null, note = '';
+  if (!sb) {
+    if (useAI()) { try { sb = await director.storyboard(config, { paragraphs: paras, product, nature, map: config.map, libSummary: libSummary(product) }); note = sb.fallback || ''; } catch (e) { note = 'AI 分镜没成功（' + e.message.slice(0, 40) + '），改按句子切'; } }
+    if (!sb) sb = { shots: plan.splitSentences(paras) };
+  }
+  const segs = sb.shots.map(x => ({ ...x }));
+  if (!useAI()) return { segments: plan.assign(segs, { product, materials, account, usage, seed, map: config.map }), note, ai: false };
+  // AI 挑：每个镜头给前 8 条候选（规则排好的），让 AI 读档案选；冲突了按规则顺延
+  const usable = plan.usableFor(product, materials);
+  const ranked = segs.map((sg, i) => plan.rankFor(sg, { usable, usage, account, inVideo: {}, prev: null, salt: seed + i, map: config.map }));
+  const cands = ranked.map(r => r.list.filter(c => !c.blocked && c.catScore > -20).slice(0, 8));
+  let picks;
+  try { picks = await director.pickShots(config, segs, cands); } catch (e) { note = note || 'AI 挑素材没成功，改按规则挑'; return { segments: plan.assign(segs, { product, materials, account, usage, seed, map: config.map }), note, ai: false }; }
+  const out = [], inVideo = {};
+  let prev = null;
+  for (const [i, sg] of segs.entries()) {
+    const w = ranked[i].w, c = cands[i];
+    let chosen = picks[i].pick >= 0 ? c[picks[i].pick] : null, reason = picks[i].reason;
+    const bad = x => x && (x.m.id === prev || (x.m.cat !== 'product' && inVideo[x.m.id]));
+    if (bad(chosen)) { const alt = c.find(x => !bad(x)); reason = alt ? `${reason}（这段本条已用过，换成相近的「${alt.m.name}」）` : reason; chosen = alt || chosen; }
+    let weak = '';
+    if (!chosen) { const best = plan.rankFor(sg, { usable, usage, account, inVideo, prev, salt: seed + i, map: config.map }).list[0]; chosen = best || null; weak = c.length ? 'AI 看了候选，觉得都对不上这句话' : plan.weakOf(best, w); if (best && !weak) weak = 'AI 看了候选，觉得都对不上这句话'; }
+    const st = chosen ? plan.pickStart(chosen.m, Math.max(1.5, sg.text.length / plan.CPS), usage, account, seed + i) : 0;
+    const s = { ...sg, roleKey: w.rk, materialId: chosen ? chosen.m.id : null, start: Math.round(st * 10) / 10, weak, want: { cat: w.first, sub: w.subs[0] || '' }, reason: chosen ? reason : '' };
+    plan.markUsed(usage, s, chosen?.m, account);
+    prev = chosen ? chosen.m.id : null;
+    if (chosen) inVideo[chosen.m.id] = (inVideo[chosen.m.id] || 0) + 1;
+    out.push(s);
+  }
+  return { segments: out, note, ai: true };
+}
+// 一次跑很多个，同时最多 n 个
+async function limitAll(items, n, fn) {
+  const out = new Array(items.length); let k = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (k < items.length) { const i = k++; out[i] = await fn(items[i], i); } }));
+  return out;
 }
 
 // ---------- 出片任务排队，一次做一条 ----------
@@ -170,7 +259,7 @@ function createJob(body) {
   const segs = (body.segments || []).filter(s => String(s.text || '').trim());
   if (!segs.length) throw new Error('没有要合成的文案');
   const product = productById(body.productId);
-  const segments = segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null, start: Number(s.start) || 0 }));
+  const segments = segs.map(s => ({ role: s.role || '', text: String(s.text).trim(), materialId: s.materialId || null, start: Number(s.start) || 0, visual: String(s.visual || ''), reason: String(s.reason || '') }));
   if (body.segments.some(s => s.materialId && !materials.some(m => m.id === s.materialId && m.status === 'ok'))) throw new Error('有的画面素材已经被删除或停用了，请重新配画面');
   if (body.avatarMode && body.avatarMode !== 'none' && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象');
   const paragraphs = body.paragraphs?.length ? body.paragraphs : segments.map(s => ({ role: s.role, text: s.text }));
@@ -276,13 +365,14 @@ function gaps() {
 
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
     for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 't2vModel', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
     if (body.voice) next.voice = normId(body.voice);
     if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); next.prices = { frame: n('frame'), scenePerSec: n('scenePerSec'), avatarPerSec: n('avatarPerSec'), t2vPerSec: n('t2vPerSec') }; }
     if (body.map) next.map = { ...next.map, ...body.map };
+    if (body.storyboard) next.storyboard = body.storyboard === 'rule' ? 'rule' : 'ai';
     if (body.review) next.review = { mode: ['all', 'sample', 'none'].includes(body.review.mode) ? body.review.mode : 'sample', n: Math.max(1, Number(body.review.n) || 2) };
     if (typeof body.apiKey === 'string' && body.apiKey.trim() && !body.apiKey.startsWith('已填写')) next.apiKey = body.apiKey.trim();
     if (body.clearKey) next.apiKey = '';
@@ -313,13 +403,35 @@ const routes = {
     save('products', products); return p;
   },
   'DELETE /api/products': async (body, q) => { products = products.filter(p => p.id !== q.get('id')); save('products', products); return { ok: true }; },
+  // 改一条素材的档案（每个字段人都可以改）
   'POST /api/materials/update': async body => {
     const m = materials.find(x => x.id === body.id); if (!m) throw new Error('素材不存在');
-    if (Array.isArray(body.tags)) m.tags = body.tags.map(String).filter(Boolean);
-    if (body.productId !== undefined) m.productId = body.productId || null;
-    for (const k of ['cat', 'sub', 'animal', 'source']) if (body[k] !== undefined) m[k] = String(body[k]);
-    if (body.status !== undefined) m.status = body.status;
+    const f = body.fields || body;
+    const txt = (k, n) => { if (f[k] !== undefined) m[k] = String(f[k] ?? '').trim().slice(0, n); };
+    txt('name', 40); txt('desc', 200); txt('useNote', 80); txt('riskNote', 80); txt('stage', 10); txt('license', 80); txt('source', 20);
+    for (const k of ['shotSize', 'camera', 'time', 'season', 'people', 'quality']) if (f[k] !== undefined) m[k] = PROFILE[k].includes(f[k]) ? f[k] : '';
+    if (f.animal !== undefined) m.animal = ['鸡', '鸭', '猪', '牛', '羊'].includes(f.animal) ? f.animal : '';
+    if (f.uses !== undefined) m.uses = (f.uses || []).filter(x => ROLES.some(r => r.name === x));
+    if (f.risks !== undefined) m.risks = (f.risks || []).filter(x => PROFILE.risks.includes(x));
+    if (f.tags !== undefined) m.tags = [...new Set((Array.isArray(f.tags) ? f.tags : String(f.tags).split(/[、,，\s]+/)).map(t => String(t).trim()).filter(Boolean))].slice(0, 20);
+    if (f.cat !== undefined) {
+      if (f.cat && !CATS.some(c => c.id === f.cat)) throw new Error('分类不对');
+      m.cat = f.cat || ''; m.sub = CATS.find(c => c.id === m.cat)?.subs.includes(f.sub) ? f.sub : '';
+      if (!m.cat && m.status === 'ok') m.status = 'pending';
+    }
+    if (f.productId !== undefined) m.productId = m.cat === 'product' && productById(f.productId) ? f.productId : null;
+    if (m.cat !== 'product') m.productId = null;
+    if (f.status !== undefined) m.status = f.status === 'ok' && !m.cat ? 'pending' : f.status;
+    m.editedAt = Date.now();
     save('materials', materials); return m;
+  },
+  // 「AI 帮我填」：排队看画面写档案，两条两条地做
+  'POST /api/materials/profile': async body => {
+    const ids = new Set(body.ids || []);
+    if (!ids.size) throw new Error('先勾选素材');
+    let n = 0;
+    for (const m of materials) if (ids.has(m.id) && m.ai?.state !== 'running') { m.ai = { state: 'queued' }; n++; }
+    save('materials', materials); pumpProfiles(); return { n, mock: !config.apiKey };
   },
   'DELETE /api/materials': async (body, q) => {
     const m = materials.find(x => x.id === q.get('id'));
@@ -356,20 +468,28 @@ const routes = {
     return { roleKey: roleKey(body.segment?.role), first: (config.map[roleKey(body.segment?.role)] || [])[0], list };
   },
   // 整理：选中的素材一起打上分类、动物、产品、来源、标签，放进素材库
+  // 放进素材库：每条用自己的档案（AI 填的或人改的）；下面批量栏里填了的字段会统一覆盖
   'POST /api/materials/organize': async body => {
     const ids = new Set(body.ids || []);
     if (!ids.size) throw new Error('先勾选要整理的素材');
-    if (!CATS.some(c => c.id === body.cat)) throw new Error('请选择分类');
-    if (body.cat === 'product' && !productById(body.productId)) throw new Error('产品类素材要选是哪个产品的');
+    if (body.cat && !CATS.some(c => c.id === body.cat)) throw new Error('分类不对');
     const tags = (body.tags || []).map(String).map(t => t.trim()).filter(Boolean);
+    const bad = [];
     let n = 0;
     for (const m of materials) if (ids.has(m.id)) {
-      Object.assign(m, { cat: body.cat, sub: body.sub || '', animal: body.animal || '', productId: body.cat === 'product' ? body.productId : null, status: 'ok' });
+      const cat = body.cat || m.cat, productId = cat === 'product' ? (body.productId || m.productId) : null;
+      if (!cat) { bad.push(`「${m.name}」还没有分类`); continue; }
+      if (cat === 'product' && !productById(productId)) { bad.push(`「${m.name}」是产品类，要选是哪个产品`); continue; }
+      if (body.cat) { m.cat = body.cat; m.sub = body.sub || ''; }
+      if (body.animal) m.animal = body.animal;
       if (body.source) m.source = body.source;
       if (tags.length) m.tags = [...new Set([...(m.tags || []), ...tags])];
+      Object.assign(m, { productId, status: 'ok', confirmedAt: Date.now() });
       n++;
     }
-    save('materials', materials); return { n };
+    save('materials', materials);
+    if (!n && bad.length) throw new Error(bad.slice(0, 3).join('；') + (bad.length > 3 ? ` 等 ${bad.length} 条` : ''));
+    return { n, bad };
   },
   'POST /api/materials/bulk': async body => {
     const ids = new Set(body.ids || []);
@@ -429,7 +549,7 @@ const routes = {
   // ---------- AI 场景 ----------
   'POST /api/scene/describe': async body => {
     const product = productById(body.productId), seg = body.segment || {};
-    return scene.describe(config, { text: String(seg.text || ''), role: seg.role, product, catName: catName(body.cat), sub: body.sub, animal: body.animal });
+    return scene.describe(config, { text: String(seg.text || ''), role: seg.role, product, catName: catName(body.cat), sub: body.sub, animal: body.animal, visual: String(seg.visual || '') });
   },
   'POST /api/scene/frame': async body => {
     let sc = scenes.find(x => x.id === body.id);
@@ -566,8 +686,20 @@ const routes = {
     return { items, sim: { v: best.v, with: best.item ? best.item.head.slice(0, 20) : '' } };
   },
   'POST /api/assign': async body => {
-    const segments = plan.assign(plan.splitSentences((body.paragraphs || []).filter(p => String(p.text || '').trim())), { product: productById(body.productId), materials, account: body.account || null, usage: plan.usageFrom(jobs), seed: jobs.length, map: config.map });
-    return { segments };
+    const r = await planVideo(body.paragraphs || [], { product: productById(body.productId), nature: body.nature, account: body.account || null, usage: plan.usageFrom(jobs), seed: jobs.length, shots: body.shots });
+    return { segments: r.segments, note: r.note, ai: r.ai, mock: !config.apiKey };
+  },
+  // 只给一个镜头重新挑素材（改了画面要求、拆开镜头之后用）。used：这条视频里其它镜头已经用了的素材
+  'POST /api/pick': async body => {
+    const product = productById(body.productId), sg = { ...(body.segment || {}) };
+    const usage = plan.usageFrom(jobs), usable = plan.usableFor(product, materials);
+    const used = new Set(body.used || []);
+    const { w, list } = plan.rankFor(sg, { usable, usage, account: body.account || null, inVideo: Object.fromEntries([...used].map(id => [id, 1])), prev: null, salt: Date.now() % 97, map: config.map });
+    const c = list.filter(x => !x.blocked && x.catScore > -20).slice(0, 8);
+    let k = c.length ? 0 : -1, reason = '按分类、标签和可用方向匹配';
+    if (useAI() && c.length) { const [p] = await director.pickShots(config, [sg], [c]); k = p.pick; reason = p.reason; }
+    const ch = k >= 0 ? c[k] : list[0] || null;
+    return { ...sg, roleKey: w.rk, materialId: ch ? ch.m.id : null, start: ch ? Math.round(ch.st * 10) / 10 : 0, want: { cat: w.first, sub: w.subs[0] || '' }, reason: k >= 0 ? reason : '', weak: k >= 0 ? plan.weakOf(ch, w) : (c.length ? 'AI 看了候选，觉得都对不上这句话' : plan.weakOf(ch, w)) };
   },
   'POST /api/render': async body => {
     const segs = (body.segments || []).filter(s => String(s.text || '').trim());
@@ -625,7 +757,7 @@ const routes = {
         avatarMode: f && pref.avatar ? pref.avatar : avModes[i % avModes.length], presenterId: body.presenterId || null, followsPref: f };
     });
     if (batch.some(it => it.avatarMode !== 'none') && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象，先去「数字人形象」里添加');
-    batch.forEach((it, i) => planItem(it, { product, usage, seed: i * 5 + jobs.length }));
+    await limitAll(batch, 4, (it, i) => planItem(it, { product, nature, usage, seed: i * 5 + jobs.length }));
     batch.forEach(it => finishItem(it, { product, nature, pool, batch }));
     overlapAll(batch);
     const skipped = accs.filter(a => !eligible.includes(a)).map(a => `${PLATS[a.plat]} · ${a.name}`);
@@ -648,7 +780,7 @@ const routes = {
       const [c] = await getVersions(body, { count: 1, avoid, seed: Date.now() % 97 });
       items[i] = { ...items[i], title: c.title, paragraphs: c.paragraphs, refSim: c.refSim };
     }
-    if (!body.keepShots) planItem(items[i], { product, usage, seed: Date.now() % 50 });
+    if (!body.keepShots) await planItem(items[i], { product, nature, usage, seed: Date.now() % 50 });
     else items[i].shotSet = plan.shotSetOf(items[i].segments, materials);
     const pool = libraryPool();
     items.forEach(it => { delete it.keep; finishItem(it, { product, nature, pool, batch: items }); });
@@ -695,7 +827,8 @@ const server = http.createServer(async (req, res) => {
       try { info = await probeMaterial(config, file); }
       catch (e) { try { fs.unlinkSync(path.join(MEDIA, file)); } catch {} throw e; }
       // 先传上来放进「待整理」，传完再成批打标签；企业的素材自己拍好剪好了，不用 AI 判断、也不自动切
-      const m = { id, name, file, ...info, cuts: [], tags: [], cat: '', sub: '', animal: '', productId: null, source: url.searchParams.get('source') || '企业实拍', status: 'pending', createdAt: Date.now(), ai: null };
+      const m = { id, name, fileName: name, file, ...info, cuts: [], tags: [], cat: '', sub: '', animal: '', productId: null, source: url.searchParams.get('source') || '企业实拍', status: 'pending', createdAt: Date.now(), ai: null,
+        desc: '', stage: '', shotSize: '', camera: '', time: '', season: '', people: '', uses: [], useNote: '', risks: [], riskNote: '', quality: '', license: '' };
       materials.push(m); save('materials', materials);
       return sendJson(res, 200, m);
     }

@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.6.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -226,6 +226,50 @@ $('#bGen').onclick = async () => {
   b.disabled = false;
 };
 
+/* ---------- 分镜表的一行（批量详情和单条精做共用） ---------- */
+const shotNote = (ai, note) => `<div class="small muted" style="margin-bottom:8px">${ai ? 'AI 先读了整篇文案，按意思切成镜头、写了每个镜头要什么画面，再读素材档案挑的素材。' : S.config.hasKey ? '按规则配的画面（设置里选了「按规则」）。' : '模拟模式：按句子切镜头、按分类和关键词配画面；填 Key 后由 AI 读全文出分镜、读素材档案挑素材。'}${note ? `<span style="color:var(--amber)"> ${esc(note)}</span>` : ''}</div>`;
+function shotRow(s, key, k, n) {
+  const m = mat(s.materialId);
+  return `<div class="srow" data-shot="${key}"><div class="sth" style="${m ? `background-image:url('${thumbUrl(m)}')` : ''}">${m ? '' : '纯色底'}</div>
+    <div><span class="role">${esc(s.role)}</span>${esc(s.text)}<span class="small muted"> · 约 ${Math.max(1, Math.round(s.text.length / 4.5))} 秒</span>
+      <div class="shot-meta">${s.visual ? `<div class="vis">画面要求：${esc(s.visual)}</div>` : ''}<div class="muted">${m ? `用的素材：${catName(m.cat)}${m.sub ? ' / ' + esc(m.sub) : ''} · ${esc(m.name)}` : '没找到合适的素材，用纯色底'}</div>${s.reason ? `<div class="why">理由：${esc(s.reason)}</div>` : ''}${s.weak ? `<div style="color:var(--amber)">画面不对口：${esc(s.weak)}</div>` : ''}</div>
+      <div class="shot-edit hide"><input type="text" value="${esc(s.visual || '')}" placeholder="写这个镜头要看到什么，如：技术员往水桶里倒药液，近景"><button class="btn tiny primary" data-sa="vis">按这个重新配</button></div></div>
+    <div class="row" style="flex-wrap:wrap;justify-content:flex-end;align-content:flex-start;max-width:200px"><button class="btn tiny" data-sa="pick">换画面</button><button class="btn tiny" data-sa="edit">改画面要求</button>${s.text.length >= 10 ? '<button class="btn tiny" data-sa="split">拆成两个</button>' : ''}${k < n - 1 ? '<button class="btn tiny" data-sa="merge">和下一个合并</button>' : ''}${s.weak ? '<button class="btn tiny" data-sa="ai">AI 生成</button>' : ''}</div></div>`;
+}
+// 一句话在中间附近的逗号处拆开；没有逗号就从中间拆
+function splitText(t) {
+  const mid = t.length / 2; let best = -1;
+  for (let i = 2; i < t.length - 2; i++) if ('，,、；;：:'.includes(t[i]) && (best < 0 || Math.abs(i + 1 - mid) < Math.abs(best - mid))) best = i + 1;
+  if (best < 0) best = Math.round(mid);
+  return [t.slice(0, best), t.slice(best)];
+}
+function shotCtx(key) {
+  const p = key.split(':');
+  if (p[0] === 'b') { const i = +p[1], it = BT.items[i], k = +p[2]; return { segs: it.segments, k, productId: BT.params.productId, account: it.account, done: () => replan(i, { keepShots: true }), gap: () => batchGap(it, k) }; }
+  const k = +p[1]; return { segs: SD.segments, k, productId: $('#sProduct').value, account: $('#sAccount').value, done: async () => renderShots(), gap: () => singleGap(k) };
+}
+async function onShotAction(e) {
+  const b = e.target.closest('[data-sa]'), host = b.closest('[data-shot]'), c = shotCtx(host.dataset.shot), s = c.segs[c.k], act = b.dataset.sa;
+  const repick = (seg, j) => api('POST', '/api/pick', { segment: seg, productId: c.productId, account: c.account, used: c.segs.filter((x, q) => q !== j && x.materialId).map(x => x.materialId) });
+  if (act === 'pick') return openPicker({ seg: s, productId: c.productId, account: c.account, onPick: id => { Object.assign(s, { materialId: id, start: 0, weak: '', reason: id ? '你自己选的' : '' }); c.done(); } });
+  if (act === 'ai') return openScenes([c.gap()]);
+  if (act === 'edit') { host.querySelector('.shot-edit').classList.toggle('hide'); return host.querySelector('.shot-edit input').focus(); }
+  b.disabled = true;
+  try {
+    if (act === 'vis') {
+      const v = host.querySelector('.shot-edit input').value.trim();
+      const seg = { ...s, visual: v, want: v === s.visual ? s.want : { cat: '', sub: '' }, keywords: v === s.visual ? s.keywords : [] };
+      c.segs[c.k] = { ...seg, ...(await repick(seg, c.k)), visual: v }; toast('按新的画面要求重新配了');
+    }
+    if (act === 'split') {
+      const [x, y] = splitText(s.text);
+      c.segs.splice(c.k, 1, { ...s, text: x }, { ...s, text: y, materialId: null, reason: '' });
+      c.segs[c.k + 1] = { ...c.segs[c.k + 1], ...(await repick(c.segs[c.k + 1], c.k + 1)) }; toast('拆成了两个镜头，后一个重新配了画面');
+    }
+    if (act === 'merge') { const nx = c.segs[c.k + 1]; c.segs.splice(c.k, 2, { ...s, text: s.text + nx.text, visual: [s.visual, nx.visual].filter(Boolean).join('；') }); toast('已合并，用前一个镜头的画面'); }
+    await c.done();
+  } catch (err) { toast(err.message, 5000); b.disabled = false; }
+}
 function issuesHtml(p) { return p.issues?.length ? `<div class="small" style="color:var(--seal);margin-top:2px">${p.issues.map(esc).join('；')}</div>` : ''; }
 function renderBatchResult() {
   const box = $('#bResult');
@@ -249,10 +293,11 @@ function renderBatchResult() {
     return row + `<tr class="detail"><td></td><td colspan="${ref ? 10 : 9}">
       <div class="row" style="margin-bottom:10px"><label class="row small">配音 <select data-bvo="${i}" style="width:auto;font-size:12px;padding:3px 6px">${okVoices().map(v => `<option value="${v.id}" ${v.id === it.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
         <label class="row small">数字人 <select data-bav="${i}" style="width:auto;font-size:12px;padding:3px 6px">${['none', 'ends', 'full'].map(k => `<option value="${k}" ${k === (it.avatarMode || 'none') ? 'selected' : ''}>${AVATAR[k]}</option>`).join('')}</select></label></div>
-      <div class="small muted" style="margin-bottom:8px">${own ? '企业文案，可以直接改字。' : ''}改完点「保存修改」会重新配画面、重新检查。段落作用决定配哪类画面，判断错了可以改。</div>
+      <div class="small muted" style="margin-bottom:8px">${own ? '企业文案，可以直接改字。' : ''}改完文案点「保存修改」，会重新出分镜、配画面、检查。下面的分镜表可以直接改：换画面、改画面要求、拆开或合并镜头。</div>
       ${it.paragraphs.map((p, k) => `<div class="pe" style="grid-template-columns:110px 1fr"><select data-brole="${i}:${k}">${roleOpts(p.role)}</select><div><textarea class="plain ${p.issues?.length ? 'bad' : ''}" rows="2" data-bp="${i}:${k}">${esc(p.text)}</textarea>${issuesHtml(p)}</div></div>`).join('')}
       <div class="row" style="margin:6px 0 12px">${hasIssue ? `<button class="btn tiny" data-fixi="${i}">合规改写（只改标红的句子）</button>` : ''}<button class="btn tiny primary" data-savei="${i}">保存修改</button></div>
-      ${it.segments.map((s, k) => { const m = mat(s.materialId); return `<div class="srow"><div class="sth" style="${m ? `background-image:url('${thumbUrl(m)}')` : ''}">${m ? '' : '纯色底'}</div><div><span class="role">${esc(s.role)}</span>${esc(s.text)}<div class="small muted">${m ? `${catName(m.cat)}${m.sub ? ' / ' + esc(m.sub) : ''} · ${esc(m.name)}` : '没找到合适的素材，用纯色底'}</div>${s.weak ? `<div class="small" style="color:var(--amber)">画面不对口：${esc(s.weak)}</div>` : ''}</div><div class="row"><button class="btn tiny" data-pickb="${i}:${k}">换画面</button>${s.weak ? `<button class="btn tiny" data-aib="${i}:${k}">AI 生成</button>` : ''}</div></div>`; }).join('')}
+      <h4 style="margin:4px 0 6px">分镜表（${it.segments.length} 个镜头）</h4>${shotNote(it.planAI, it.planNote)}
+      ${it.segments.map((s, k) => shotRow(s, `b:${i}:${k}`, k, it.segments.length)).join('')}
     </td></tr>`;
   }).join('');
   const kept = BT.items.filter(x => x.keep);
@@ -279,14 +324,8 @@ $('#bResult').addEventListener('change', e => {
 $('#bResult').addEventListener('input', e => { const t = e.target.closest('[data-bp]'); if (t) { const [i, k] = t.dataset.bp.split(':').map(Number); BT.items[i].paragraphs[k].text = t.value; } });
 $('#bResult').addEventListener('click', async e => {
   const o = e.target.closest('[data-open]'); if (o) { BT.open = BT.open === +o.dataset.open ? -1 : +o.dataset.open; return renderBatchResult(); }
-  const ab = e.target.closest('[data-aib]');
-  if (ab) { const [i, k] = ab.dataset.aib.split(':').map(Number); return openScenes([batchGap(BT.items[i], k)]); }
+  if (e.target.closest('[data-sa]')) return onShotAction(e);
   if (e.target.closest('#bAiGaps')) return openScenes(BT.items.flatMap(it => it.keep ? it.segments.map((s, k) => s.weak ? batchGap(it, k) : null).filter(Boolean) : []));
-  const pk = e.target.closest('[data-pickb]');
-  if (pk) {
-    const [i, k] = pk.dataset.pickb.split(':').map(Number), it = BT.items[i];
-    return openPicker({ seg: it.segments[k], productId: BT.params.productId, account: it.account, onPick: id => { it.segments[k].materialId = id; it.segments[k].start = 0; it.segments[k].weak = ''; replan(i, { keepShots: true }).catch(err => toast(err.message, 5000)); } });
-  }
   const fx = e.target.closest('[data-fixi]');
   if (fx) {
     const it = BT.items[+fx.dataset.fixi]; fx.disabled = true;
@@ -422,15 +461,19 @@ async function runCheck() {
 }
 $('#toStep2').onclick = async () => { if (!SD.paragraphs.some(p => p.text.trim())) return toast('先写点文案'); await assignShots(); goStep(2); };
 $('#sReassign').onclick = assignShots;
-async function assignShots() { const r = await api('POST', '/api/assign', { paragraphs: SD.paragraphs.filter(p => p.text.trim()), productId: $('#sProduct').value, account: $('#sAccount').value }); SD.segments = r.segments; renderShots(); }
+async function assignShots() {
+  const b = $('#toStep2'), old = b.textContent; b.disabled = true; b.textContent = S.config.hasKey && S.config.storyboard !== 'rule' ? 'AI 正在读全文、出分镜…' : '正在配画面…';
+  try { const r = await api('POST', '/api/assign', { paragraphs: SD.paragraphs.filter(p => p.text.trim()), productId: $('#sProduct').value, account: $('#sAccount').value, nature: sNature() }); SD.segments = r.segments; SD.planAI = r.ai; SD.planNote = r.note; renderShots(); }
+  finally { b.disabled = false; b.textContent = old; }
+}
 function renderShots() {
-  $('#sShots').innerHTML = SD.segments.map((s, k) => { const m = mat(s.materialId); return `<div class="srow"><div class="sth" style="${m ? `background-image:url('${thumbUrl(m)}')` : ''}">${m ? '' : '纯色底'}</div><div><span class="role">${esc(s.role)}</span>${esc(s.text)}<div class="small muted">${m ? `${catName(m.cat)}${m.sub ? ' / ' + esc(m.sub) : ''} · ${esc(m.name)}` : '没找到合适的素材，用纯色底'}</div>${s.weak ? `<div class="small" style="color:var(--amber)">画面不对口：${esc(s.weak)}</div>` : ''}</div><div class="row"><button class="btn tiny" data-pick="${k}">换画面</button>${s.weak ? `<button class="btn tiny" data-ais="${k}">AI 生成</button>` : ''}</div></div>`; }).join('');
+  $('#sShots').innerHTML = shotNote(SD.planAI, SD.planNote) + SD.segments.map((s, k) => shotRow(s, `s:${k}`, k, SD.segments.length)).join('');
   const n = SD.segments.filter(s => s.weak).length;
   $('#sAiAll').classList.toggle('hide', !n); $('#sAiAll').textContent = `AI 补没对口的 ${n} 句`;
 }
 const singleGap = k => ({ seg: SD.segments[k], productId: $('#sProduct').value, onDone: mid => { if (SD.segments[k]) { Object.assign(SD.segments[k], { materialId: mid, start: 0, weak: '' }); renderShots(); } } });
 $('#sAiAll').onclick = () => openScenes(SD.segments.map((s, k) => s.weak ? singleGap(k) : null).filter(Boolean));
-$('#sShots').onclick = e => { const ai = e.target.closest('[data-ais]'); if (ai) return openScenes([singleGap(+ai.dataset.ais)]); const b = e.target.closest('[data-pick]'); if (!b) return; const k = +b.dataset.pick; openPicker({ seg: SD.segments[k], productId: $('#sProduct').value, account: $('#sAccount').value, onPick: id => { SD.segments[k].materialId = id; SD.segments[k].start = 0; SD.segments[k].weak = ''; renderShots(); } }); };
+$('#sShots').onclick = e => { if (e.target.closest('[data-sa]')) onShotAction(e); };
 $('#toStep3').onclick = () => goStep(3);
 $('#toStep4').onclick = () => goStep(4);
 $('#sListen').onclick = async () => { $('#sListenMsg').textContent = '生成中…'; try { const r = await api('POST', '/api/voices/preview', { text: SD.segments[0]?.text || SD.paragraphs[0]?.text || '你好', id: $('#sVoice').value }); if (r.note) toast(r.note); $('#sAudio').src = r.url; $('#sAudio').classList.remove('hide'); $('#sAudio').play(); $('#sListenMsg').textContent = ''; } catch (e) { $('#sListenMsg').textContent = e.message; } };
@@ -546,7 +589,7 @@ function assetCard(m, { pick, info, selAttr = 'data-sel', checked } = {}) {
   const cool = info ? info.coolDays !== null && info.coolDays !== undefined : u.days < 7;
   const ago = d => d < 1 ? '今天' : `${Math.round(d)} 天前`;
   const coolText = info ? (info.coolDays !== null && info.coolDays !== undefined ? `这个账号${ago(info.coolDays)}用过` : '') : (u.days < 7 ? `${ago(u.days)}用过` : '');
-  return `<div class="mcard ${checked ? 'sel' : ''}"><div class="pic" ${vid ? `data-vid="${vid}"` : ''} style="background-image:url('${thumbUrl(m)}')">${pick ? '' : `<input type="checkbox" ${selAttr}="${m.id}" ${checked ? 'checked' : ''} aria-label="选择">`}${cool ? `<span class="cool" title="${esc(coolText)}">冷却中</span>` : ''}<span class="ori">${m.orient === 'h' ? '横屏' : '竖屏'}</span><span class="dur">${m.type === 'video' ? m.duration + ' 秒' : '图片'}</span></div>
+  return `<div class="mcard ${checked ? 'sel' : ''}" ${pick ? '' : `data-mopen="${m.id}"`}><div class="pic" ${vid ? `data-vid="${vid}"` : ''} style="background-image:url('${thumbUrl(m)}')">${pick ? '' : `<input type="checkbox" ${selAttr}="${m.id}" ${checked ? 'checked' : ''} aria-label="选择">`}${cool ? `<span class="cool" title="${esc(coolText)}">冷却中</span>` : ''}<span class="ori">${m.orient === 'h' ? '横屏' : '竖屏'}</span><span class="dur">${m.type === 'video' ? m.duration + ' 秒' : '图片'}</span></div>
     <div class="in"><div class="path">${catName(m.cat)}${m.sub ? ' / ' + esc(m.sub) : ''}${m.animal ? ' · ' + esc(m.animal) : ''}${m.productId ? ' · ' + esc(S.products.find(p => p.id === m.productId)?.short || '') : ''}</div>
       <div title="${esc(m.name)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}</div>
       <div>${esc(m.source || '')} · 用过 ${info ? info.used : u.n} 次</div>${(m.tags || []).length ? `<div>${m.tags.slice(0, 4).map(t => `<span class="tg">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -566,9 +609,9 @@ function renderAssets() {
     S.cats.map(c => `<button data-c="${c.id}" aria-current="${cur.cat === c.id && !cur.sub}">${c.name} <span>${cnt(c.id)}</span></button>` + (cur.cat === c.id ? [...c.subs, ''].map(s => (s || cnt(c.id, '')) ? `<button class="sub" data-c="${c.id}" data-s="${s || '_none'}" aria-current="${cur.sub === (s || '_none')}">${s || '未分小类'} <span>${cnt(c.id, s)}</span></button>` : '').join('') : '')).join('') +
     `<hr><button data-c="off" aria-current="${cur.cat === 'off'}">已停用 <span>${S.materials.filter(m => m.status === 'off').length}</span></button>`;
   if (cur.cat === 'pending') return renderPending();
-  const fa = $('#fAnimal').value, fp = $('#fProduct').value, fs = $('#fSource').value, fo = $('#fOri').value, q = $('#fSearch').value.trim(), sort = $('#fSort').value;
+  const fsz = $('#fShot').value, fa = $('#fAnimal').value, fp = $('#fProduct').value, fs = $('#fSource').value, fo = $('#fOri').value, q = $('#fSearch').value.trim(), sort = $('#fSort').value;
   const list = S.materials.filter(m => cur.cat === 'off' ? m.status === 'off' : m.status === 'ok' && (cur.cat === 'all' || m.cat === cur.cat) && (!cur.sub || (cur.sub === '_none' ? !m.sub : m.sub === cur.sub)))
-    .filter(m => (!fa || m.animal === fa) && (!fp || m.productId === fp) && (!fs || m.source === fs) && (!fo || m.orient === fo) && (!q || m.name.includes(q) || (m.tags || []).some(t => t.includes(q))))
+    .filter(m => (!fa || m.animal === fa) && (!fp || m.productId === fp) && (!fs || m.source === fs) && (!fo || m.orient === fo) && (!fsz || m.shotSize === fsz) && (!q || [m.name, m.desc, m.useNote, m.fileName, ...(m.tags || [])].some(t => (t || '').includes(q))))
     .sort((a, b) => sort === 'least' ? (u[a.id]?.n || 0) - (u[b.id]?.n || 0) : sort === 'most' ? (u[b.id]?.n || 0) - (u[a.id]?.n || 0) : b.createdAt - a.createdAt);
   const title = cur.cat === 'all' ? '全部素材' : cur.cat === 'off' ? '已停用（不会被用来出片）' : catName(cur.cat) + (cur.sub ? ' / ' + (cur.sub === '_none' ? '未分小类' : cur.sub) : '');
   const prodOpt = '<option value="">不属于某个产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join('');
@@ -578,7 +621,9 @@ function renderAssets() {
   void prodOpt;
 }
 $('#tree').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cur = { cat: b.dataset.c, sub: b.dataset.s || '' }; sel.clear(); renderAssets(); });
-['#fAnimal', '#fProduct', '#fSource', '#fOri', '#fSort'].forEach(s => $(s).onchange = renderAssets); $('#fSearch').oninput = renderAssets;
+['#fAnimal', '#fProduct', '#fSource', '#fOri', '#fSort', '#fShot'].forEach(s => $(s).onchange = renderAssets);
+// 点素材卡片（不是勾选框）打开详情
+$('#libMain').addEventListener('click', e => { if (e.target.closest('input,button,select,textarea,.bulk')) return; const c = e.target.closest('[data-mopen]'); if (c && cur.cat !== 'pending') openMaterial(c.dataset.mopen); }); $('#fSearch').oninput = renderAssets;
 $('#libMain').addEventListener('change', e => { const c = e.target.closest('[data-sel]'); if (c) { c.checked ? sel.add(c.dataset.sel) : sel.delete(c.dataset.sel); renderAssets(); } });
 $('#libMain').addEventListener('click', async e => {
   const ids = [...sel], t = e.target.closest('button'); if (!t) return;
@@ -593,40 +638,140 @@ $('#libMain').addEventListener('click', async e => {
     sel.clear(); refresh();
   } catch (err) { toast(err.message, 5000); }
 });
-// 待整理：刚传上来、还没分类的素材。勾选一批，一起打分类和标签，再放进素材库
+// ---------- 素材档案：表单（待整理列表和详情抽屉共用；改了就存） ----------
+const PF_SEL = [['shotSize', '景别'], ['camera', '运镜'], ['time', '时段光线'], ['season', '季节'], ['people', '人物'], ['quality', '画质']];
+const chips = (k, all, on) => `<div class="chips" data-chips="${k}">${all.map(x => `<button type="button" data-chip="${esc(x)}" aria-pressed="${(on || []).includes(x)}">${esc(x)}</button>`).join('')}</div>`;
+const optList = (all, v, blank = '未填') => `<option value="">${blank}</option>` + all.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+function aiBadge(m) {
+  const a = m.ai || {};
+  if (a.state === 'queued') return '<span class="flag n">排队等 AI 看画面</span>';
+  if (a.state === 'running') return '<span class="flag a">AI 正在看画面…</span>';
+  if (a.state === 'failed') return `<span class="flag r" title="${esc(a.error)}">AI 没填成功，可以手填或再试</span>`;
+  if (a.state === 'done') return m.status === 'ok' ? '<span class="flag g">AI 填过 · 已确认</span>' : `<span class="flag a">AI 已填草稿${a.mock ? '（模拟）' : ''}，请核对</span>`;
+  return m.status === 'ok' ? '' : '<span class="flag n">还没填</span>';
+}
+function profileFields(m, wide) {
+  const prodOpt = '<option value="">选是哪个产品</option>' + S.products.map(p => `<option value="${p.id}" ${p.id === m.productId ? 'selected' : ''}>${esc(p.short || p.name)}</option>`).join('');
+  const P = S.profile;
+  return `<div class="pf ${wide ? 'wide' : ''}">
+    <label class="f2"><span>名称</span><input type="text" data-f="name" value="${esc(m.name)}" placeholder="动物·场景·动作·景别"></label>
+    <label><span>分类</span><select data-f="cat"><option value="|">未分类</option>${catOptions(m.cat, m.sub)}</select></label>
+    <label><span>动物 / 阶段</span><span class="pair"><select data-f="animal">${optList(['鸡', '鸭', '猪', '牛', '羊'], m.animal, '无')}</select><input type="text" data-f="stage" value="${esc(m.stage || '')}" placeholder="如 雏鸡"></span></label>
+    ${m.cat === 'product' ? `<label><span>哪个产品</span><select data-f="productId">${prodOpt}</select></label>` : ''}
+    <label class="full"><span>内容简介（画面里看得到什么）</span><textarea data-f="desc" rows="2">${esc(m.desc || '')}</textarea></label>
+    <div class="full sels">${PF_SEL.map(([k, n]) => `<label><span>${n}</span><select data-f="${k}">${optList(P[k], m[k])}</select></label>`).join('')}</div>
+    <div class="full"><span class="lb">可用方向：适合配哪类句子（可多选）</span>${chips('uses', S.roles.map(r => r.name), m.uses)}</div>
+    <label class="f2"><span>适合讲什么</span><input type="text" data-f="useNote" value="${esc(m.useNote || '')}" placeholder="如 讲饮水管理、水温、水线清洁"></label>
+    <label class="f2"><span>关键词（空格分开，搜索和配画面都会用）</span><input type="text" data-f="tags" value="${esc((m.tags || []).join(' '))}"></label>
+    <div class="full"><span class="lb">风险（标了前四项的不会被自动配进成片）</span>${chips('risks', P.risks, m.risks)}</div>
+    <label class="f2"><span>风险说明</span><input type="text" data-f="riskNote" value="${esc(m.riskNote || '')}"></label>
+    <label><span>来源</span><select data-f="source">${optList(['企业实拍', '网上找的', 'AI 生成', '其他'], m.source, '未填')}</select></label>
+    <label><span>授权说明</span><input type="text" data-f="license" value="${esc(m.license || '')}" placeholder="如 出镜人已签授权"></label>
+  </div>`;
+}
+const fileInfo = m => [m.type === 'video' ? `${m.duration} 秒` : '图片', m.width ? `${m.width}×${m.height}` : '', m.fps ? `${m.fps} 帧` : '', m.size ? `${(m.size / 1048576).toFixed(1)} MB` : '', m.orient === 'h' ? '横屏' : '竖屏'].filter(Boolean).join(' · ');
+const thumbBox = m => { const vid = m.type === 'video' ? `/media/${encodeURIComponent(m.file)}#t=${(m.clipStart || 0).toFixed(1)},${((m.clipStart || 0) + (m.duration || 0)).toFixed(1)}` : ''; return `<div class="mcard mini"><div class="pic" ${vid ? `data-vid="${vid}"` : ''} style="background-image:url('${thumbUrl(m)}')"></div></div>`; };
+// 改一个字段就存一次
+async function saveField(id, el) {
+  const k = el.dataset.f; let v = el.value, fields = {};
+  if (k === 'cat') { const [c, sb] = v.split('|'); fields = { cat: c, sub: sb }; } else fields[k] = v;
+  try { const m = await api('POST', '/api/materials/update', { id, fields }); const i = S.materials.findIndex(x => x.id === id); if (i >= 0) S.materials[i] = m; return m; }
+  catch (e) { toast(e.message, 4000); }
+}
+async function saveChips(id, box) { const k = box.dataset.chips; const v = [...box.querySelectorAll('[aria-pressed="true"]')].map(b => b.dataset.chip); const m = await api('POST', '/api/materials/update', { id, fields: { [k]: v } }); const i = S.materials.findIndex(x => x.id === id); if (i >= 0) S.materials[i] = m; return m; }
+function bindProfile(root, redraw) {
+  root.addEventListener('change', async e => { const el = e.target.closest('[data-f]'); const host = e.target.closest('[data-mid]'); if (!el || !host) return; const m = await saveField(host.dataset.mid, el); if (m && (el.dataset.f === 'cat')) redraw(m); });
+  root.addEventListener('click', async e => { const c = e.target.closest('[data-chip]'); const host = e.target.closest('[data-mid]'); if (!c || !host) return; c.setAttribute('aria-pressed', c.getAttribute('aria-pressed') !== 'true'); await saveChips(host.dataset.mid, c.closest('[data-chips]')); });
+}
+
+// 待整理：刚传上来的素材。勾选一批点「AI 帮我填」，逐条核对改好，再放进素材库
 let PSEL = new Set();
+const prow = m => `<div class="prow ${PSEL.has(m.id) ? 'sel' : ''}" data-mid="${m.id}"><div class="pl"><label class="pchk"><input type="checkbox" data-psel="${m.id}" ${PSEL.has(m.id) ? 'checked' : ''}> 选</label>${thumbBox(m)}<div class="small muted">${fileInfo(m)}</div><div class="small muted" title="${esc(m.fileName || '')}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.fileName || '')}</div><div style="margin-top:4px">${aiBadge(m)}</div></div>${profileFields(m)}</div>`;
 function renderPending() {
   const l = S.materials.filter(m => m.status === 'pending');
   PSEL = new Set([...PSEL].filter(id => l.some(m => m.id === id)));
-  const prodOpt = '<option value="">选产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join('');
-  $('#libMain').innerHTML = `<div class="panel"><div class="spread"><div><h3>待整理（${l.length}）</h3><p class="hint" style="margin:0">刚传上来的素材在这里。勾选同一类的，在下面一起选好分类、动物、标签，点「放进素材库」。整理好的才会被用来出片。鼠标放在画面上可以预览。</p></div>
+  const busy = l.filter(m => ['queued', 'running'].includes(m.ai?.state)).length;
+  $('#libMain').innerHTML = `<div class="panel"><div class="spread"><div><h3>待整理（${l.length}）</h3><p class="hint" style="margin:0">步骤：勾选 → 「AI 帮我填」写好档案草稿 → 逐条核对、直接改（改了自动保存）→ 「放进素材库」。整理好的才会被用来出片。</p></div>
       ${l.length ? `<button class="btn" id="pAll">${PSEL.size === l.length ? '全不选' : '全选'}</button>` : ''}</div>
-    ${l.length ? `<div class="mgrid" style="margin-top:12px">${l.map(m => assetCard(m, { selAttr: 'data-psel', checked: PSEL.has(m.id) })).join('')}</div>` : '<div class="empty">没有待整理的素材。点右上角「上传素材」，可以一次选很多个文件，也可以直接把文件拖到这里。</div>'}
-    ${l.length ? `<div class="bulk" style="flex-wrap:wrap"><span>已选 ${PSEL.size} 段</span>
-      <select id="pkCat"><option value="">选分类</option>${catOptions('', '')}</select>
-      <select id="pkAnimal"><option value="">动物：不限</option><option>鸡</option><option>鸭</option><option>猪</option></select>
-      <select id="pkProd" class="hide">${prodOpt}</select>
+    ${busy ? `<div class="banner" style="margin-top:10px">AI 正在看 ${busy} 段素材的画面，好了会自动填进来。可以先核对已经填好的。</div>` : ''}
+    ${l.length ? `<div class="plist">${l.map(prow).join('')}</div>` : '<div class="empty">没有待整理的素材。点右上角「上传素材」，可以一次选很多个文件，也可以直接把文件拖到这里。</div>'}
+    ${l.length ? `<div class="bulk" style="flex-wrap:wrap"><span id="pCount">已选 ${PSEL.size} 段</span>
+      <button class="btn" id="pkAi">AI 帮我填</button>
+      <span class="small" style="color:#c9d6cf">统一改：</span><select id="pkCat"><option value="">分类不变</option>${catOptions('', '')}</select>
+      <select id="pkAnimal"><option value="">动物不变</option><option>鸡</option><option>鸭</option><option>猪</option></select>
+      <select id="pkProd" class="hide"><option value="">选产品</option>${S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join('')}</select>
       <select id="pkSrc"><option value="">来源不变</option><option>企业实拍</option><option>网上找的</option><option>AI 生成</option><option>其他</option></select>
-      <input type="text" id="pkTags" placeholder="标签，空格分开">
+      <input type="text" id="pkTags" placeholder="加关键词">
       <button class="btn" id="pkGo" style="background:var(--pine);color:#fff;border-color:var(--pine)">放进素材库</button><button class="btn" id="pkDel">删除</button></div>` : ''}</div>`;
+  if (busy) pollProfiles();
 }
+// AI 填写中：每 2 秒看一次，只替换状态变了的那几条，不打断正在改的
+let pollT;
+function pollProfiles() {
+  clearTimeout(pollT);
+  pollT = setTimeout(async () => {
+    const st = await api('GET', '/api/state'); let still = 0;
+    for (const m of st.materials) {
+      const old = mat(m.id);
+      if (['queued', 'running'].includes(m.ai?.state)) still++;
+      if (old && JSON.stringify(old.ai) !== JSON.stringify(m.ai)) {
+        Object.assign(old, m);
+        const row = $(`#libMain .prow[data-mid="${m.id}"]`);
+        if (row && !row.contains(document.activeElement)) row.outerHTML = prow(m);
+        const dr = $(`#drawer [data-mid="${m.id}"]`); if (dr && !dr.contains(document.activeElement)) openMaterial(m.id);
+      }
+    }
+    const b = $('#libMain .banner'); if (b && !still) b.remove(); else if (b) b.textContent = `AI 正在看 ${still} 段素材的画面，好了会自动填进来。可以先核对已经填好的。`;
+    if (still) pollProfiles(); else refresh();
+  }, 2000);
+}
+bindProfile($('#libMain'), m => { const row = $(`#libMain .prow[data-mid="${m.id}"]`); if (row) row.outerHTML = prow(m); });
 $('#libMain').addEventListener('change', e => {
-  const c = e.target.closest('[data-psel]'); if (c) { c.checked ? PSEL.add(c.dataset.psel) : PSEL.delete(c.dataset.psel); c.closest('.mcard').classList.toggle('sel', c.checked); const sp = $('#libMain .bulk span'); if (sp) sp.textContent = `已选 ${PSEL.size} 段`; const all = $('#pAll'); if (all) all.textContent = PSEL.size === S.materials.filter(m => m.status === 'pending').length ? '全不选' : '全选'; }
+  const c = e.target.closest('[data-psel]'); if (c) { c.checked ? PSEL.add(c.dataset.psel) : PSEL.delete(c.dataset.psel); c.closest('.prow').classList.toggle('sel', c.checked); const sp = $('#pCount'); if (sp) sp.textContent = `已选 ${PSEL.size} 段`; const all = $('#pAll'); if (all) all.textContent = PSEL.size === S.materials.filter(m => m.status === 'pending').length ? '全不选' : '全选'; }
   if (e.target.id === 'pkCat') $('#pkProd').classList.toggle('hide', !e.target.value.startsWith('product|'));
 });
 $('#libMain').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'pAll') { const l = S.materials.filter(m => m.status === 'pending'); PSEL = PSEL.size === l.length ? new Set() : new Set(l.map(m => m.id)); return renderPending(); }
+  if (t.id === 'pkAi') {
+    if (!PSEL.size) return toast('先勾选要 AI 填写的素材');
+    try { const r = await api('POST', '/api/materials/profile', { ids: [...PSEL] }); toast(r.mock ? `模拟模式：${r.n} 段会按文件名填个示例，填 Key 后由 AI 看画面写` : `已交给 AI：${r.n} 段，每段十几秒`, 4000); await refresh(); } catch (err) { toast(err.message, 5000); }
+  }
   if (t.id === 'pkGo') {
-    if (!PSEL.size) return toast('先勾选要整理的素材');
+    if (!PSEL.size) return toast('先勾选要放进素材库的素材');
     const [cat, sub] = ($('#pkCat').value || '|').split('|');
     try {
       const r = await api('POST', '/api/materials/organize', { ids: [...PSEL], cat, sub, animal: $('#pkAnimal').value, productId: $('#pkProd').value, source: $('#pkSrc').value, tags: $('#pkTags').value.split(/[、,，\s]+/).filter(Boolean) });
-      toast(`${r.n} 段已放进素材库：${catName(cat)}${sub ? ' / ' + sub : ''}`); PSEL.clear(); refresh();
-    } catch (err) { toast(err.message, 5000); }
+      toast(`${r.n} 段已放进素材库${r.bad.length ? `；${r.bad.length} 段没放：${r.bad[0]}${r.bad.length > 1 ? ' 等' : ''}` : ''}`, r.bad.length ? 6000 : 3000); PSEL.clear(); refresh();
+    } catch (err) { toast(err.message, 6000); }
   }
   if (t.id === 'pkDel') { if (!PSEL.size) return toast('先勾选要删除的素材'); if (!confirm(`删除这 ${PSEL.size} 段素材？`)) return; for (const id of PSEL) await api('DELETE', '/api/materials?id=' + id); PSEL.clear(); toast('已删除'); refresh(); }
 });
+
+// 素材详情：素材库里点一条素材，看大图、改全部档案、停用或删除
+function openMaterial(id) {
+  const m = mat(id); if (!m) return;
+  const u = usageOf()[m.id] || { n: 0, days: 99 };
+  $('#drawer').innerHTML = `<div class="dh"><div class="spread"><b>素材详情</b><button class="btn tiny" id="dClose">关闭</button></div></div>
+    <div class="db" data-mid="${m.id}"><div class="mdetail"><div>${m.type === 'video' ? `<video src="/media/${encodeURIComponent(m.file)}" controls muted playsinline></video>` : `<img src="/media/${encodeURIComponent(m.file)}" alt="">`}
+      <div class="small muted" style="margin-top:8px">${fileInfo(m)}</div><div class="small muted">原文件：${esc(m.fileName || m.name)}</div><div class="small muted">用过 ${u.n} 次${u.days < 99 ? `，最近一次 ${u.days < 1 ? '今天' : Math.round(u.days) + ' 天前'}` : ''}</div>
+      <div style="margin:8px 0">${aiBadge(m)}</div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn tiny" data-mact="ai">AI 重新看一遍</button>${m.status === 'off' ? '<button class="btn tiny" data-mact="on">恢复可用</button>' : '<button class="btn tiny" data-mact="off">停用</button>'}<button class="btn tiny" data-mact="del">删除</button></div>
+      <p class="small muted">AI 重新看时，只会补上空着的字段，你改过的不会被覆盖。</p></div>
+      ${profileFields(m, true)}</div></div>`;
+  $('#drawer').classList.add('on'); $('#dBg').classList.add('on');
+  $('#drawer').onclick = async e => {
+    if (e.target.closest('#dClose')) { closeDrawer(); return renderAssets(); }
+    const b = e.target.closest('[data-mact]'); if (!b) return;
+    try {
+      if (b.dataset.mact === 'ai') { await api('POST', '/api/materials/profile', { ids: [m.id] }); toast('已交给 AI'); await refresh(); openMaterial(m.id); pollProfiles(); }
+      if (b.dataset.mact === 'off' || b.dataset.mact === 'on') { await api('POST', '/api/materials/bulk', { ids: [m.id], status: b.dataset.mact === 'off' ? 'off' : 'ok' }); toast(b.dataset.mact === 'off' ? '已停用，不会再被用来出片' : '已恢复'); closeDrawer(); refresh(); }
+      if (b.dataset.mact === 'del') { if (!confirm('删除这段素材？用过它的成片不受影响。')) return; await api('DELETE', '/api/materials?id=' + m.id); closeDrawer(); toast('已删除'); refresh(); }
+    } catch (err) { toast(err.message, 5000); }
+  };
+}
+bindProfile($('#drawer'), m => openMaterial(m.id));
+
 // 上传：直接选很多个文件（或拖进来），先传上来，再整理
 $('#btnUpload').onclick = () => $('#fileInput').click();
 $('#fileInput').onchange = e => { const files = [...e.target.files]; e.target.value = ''; uploadMany(files); };
@@ -635,12 +780,13 @@ async function uploadMany(files) {
   if (!files.length) return;
   cur = { cat: 'pending', sub: '' }; renderAssets();
   const bar = document.createElement('div'); bar.className = 'banner'; bar.style.marginBottom = '12px'; $('#libMain').prepend(bar);
-  let ok = 0;
+  let ok = 0; const ids = [];
   for (const [i, f] of files.entries()) {
     bar.textContent = `正在上传 ${i + 1}/${files.length}：${f.name}（可以先去做别的，别关这个页面）`;
-    try { const r = await fetch('/api/materials?' + new URLSearchParams({ name: f.name }), { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); ok++; } catch (err) { toast(`${f.name}：${err.message}`, 5000); }
+    try { const r = await fetch('/api/materials?' + new URLSearchParams({ name: f.name }), { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); ok++; ids.push(j.id); } catch (err) { toast(`${f.name}：${err.message}`, 5000); }
   }
-  toast(`上传完成 ${ok}/${files.length}，现在勾选同一类的素材，一起打分类和标签`, 5000); await refresh(); go('assets');
+  PSEL = new Set(ids);
+  toast(`上传完成 ${ok}/${files.length}，已帮你勾选好，点下面的「AI 帮我填」写档案`, 5000); await refresh(); go('assets');
 }
 
 /* =========================================================
@@ -649,7 +795,7 @@ async function uploadMany(files) {
 function renderSettings() {
   const c = S.config;
   $('#setKey').placeholder = c.hasKey ? c.apiKey : 'sk-…'; $('#setKey').value = '';
-  $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen-vl-plus'; $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
+  $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen3-vl-plus'; $$('#setStoryboard button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (c.storyboard || 'ai'))); $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
   $('#setFont').value = c.font; $('#setFontsDir').value = c.fontsDir || ''; $('#setFfmpeg').value = c.ffmpeg; $('#setFfprobe').value = c.ffprobe;
   $('#setReview').value = c.review.mode; $('#setReviewN').value = c.review.n;
   $('#setAvModel').value = c.avatarModel || 'wan2.2-s2v'; $('#setAvRes').value = c.avatarResolution || '480P'; $('#setPAvatar').value = c.prices.avatarPerSec; $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
@@ -661,7 +807,7 @@ function renderSettings() {
 }
 async function saveCfg() {
   const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, i2vModel: $('#setI2v').value, prices: { frame: $('#setPFrame').value, scenePerSec: $('#setPScene').value, avatarPerSec: $('#setPAvatar').value, t2vPerSec: $('#setPT2v').value }, t2vModel: $('#setT2v').value, avatarModel: $('#setAvModel').value, avatarResolution: $('#setAvRes').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, t2iModel: $('#setT2i').value, i2vModel: $('#setI2v').value, prices: { frame: $('#setPFrame').value, scenePerSec: $('#setPScene').value, avatarPerSec: $('#setPAvatar').value, t2vPerSec: $('#setPT2v').value }, t2vModel: $('#setT2v').value, avatarModel: $('#setAvModel').value, avatarResolution: $('#setAvRes').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);

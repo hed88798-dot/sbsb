@@ -215,9 +215,12 @@ export async function probeMaterial(cfg, file) {
   const base = file.replace(/\.[^.]+$/, '');
   const thumb = base + '_thumb.jpg';
   let dur = 0, cuts = [];
-  const dims = (await run(cfg.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:stream_side_data=rotation', '-of', 'csv=p=0:s=x', full])).trim().split('\n')[0];
-  let [w, h] = dims.split('x').map(Number);
-  if (/-?90/.test(dims.split('x')[2] || '')) [w, h] = [h, w];
+  const dims = (await run(cfg.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate:stream_side_data=rotation', '-of', 'csv=p=0:s=x', full])).trim().split('\n')[0];
+  const parts = dims.split('x');
+  let [w, h] = parts.map(Number);
+  const fr = (parts[2] || '').split('/').map(Number);
+  const fps = !isImage && fr[1] ? Math.round(fr[0] / fr[1]) : 0;
+  if (/-?90/.test(parts.slice(3).join('x'))) [w, h] = [h, w];
   if (!isImage) {
     dur = await duration(cfg, full);
     if (!(await hasStream(cfg, full, 'video'))) throw new Error('这个文件里没有画面');
@@ -225,5 +228,18 @@ export async function probeMaterial(cfg, file) {
   } else {
     await run(cfg.ffmpeg, ['-y', '-i', full, '-vf', 'scale=360:-2', path.join(MEDIA, thumb)]);
   }
-  return { type: isImage ? 'image' : 'video', duration: Math.round(dur * 10) / 10, thumb, orient: w > h ? 'h' : 'v', width: w || 0, height: h || 0, cuts };
+  return { type: isImage ? 'image' : 'video', duration: Math.round(dur * 10) / 10, thumb, orient: w > h ? 'h' : 'v', width: w || 0, height: h || 0, fps, size: fs.statSync(full).size, cuts };
+}
+
+// 给 AI 看的几帧：视频按 15%、40%、65%、90% 截 4 张，图片就 1 张；缩到 512 宽，省钱
+export async function grabFrames(cfg, m, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const src = path.join(MEDIA, m.file), out = [];
+  const ts = m.type === 'video' ? [0.15, 0.4, 0.65, 0.9].map(f => (m.clipStart || 0) + (m.duration || 1) * f) : [null];
+  for (const [k, t] of ts.entries()) {
+    const f = path.join(dir, `${m.id}_${k}.jpg`);
+    await run(cfg.ffmpeg, ['-y', ...(t === null ? [] : ['-ss', t.toFixed(2)]), '-i', src, '-frames:v', '1', '-vf', 'scale=512:-2', '-q:v', '4', f]);
+    if (fs.existsSync(f)) out.push(f);
+  }
+  return out;
 }

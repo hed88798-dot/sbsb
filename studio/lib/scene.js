@@ -23,7 +23,7 @@ async function download(url, out) {
 }
 
 // 1. 根据这一句文案写画面描述（给文生图）和镜头运动（给图生视频）
-export async function describe(cfg, { text, role, product, catName, sub, animal }) {
+export async function describe(cfg, { text, role, product, catName, sub, animal, visual }) {
   const fallback = mockDescribe({ text, catName, sub, animal });
   if (!cfg.apiKey) return fallback;
   try {
@@ -31,7 +31,7 @@ export async function describe(cfg, { text, role, product, catName, sub, animal 
       { role: 'system', content: `你给兽药企业的竖屏短视频写 B-roll 画面描述。根据口播的一句话，设计一个真实、干净、能配这句话的画面。
 要求：写实摄影风格，像手机实拍的养殖场；光线自然；画面里不要出现文字、字幕、logo、品牌包装、人脸特写；动物必须健康、精神好，绝对不要出现病态、死亡、伤口、粪便、血迹；不要出现兽医、专家、白大褂；不要出现药瓶药盒（产品画面另有素材）。
 只输出 JSON：{"prompt":"给文生图的中文描述，60–120 字，写清楚场景、主体、景别、光线、竖构图","motion":"给图生视频的镜头运动，20–40 字，如 镜头缓慢向前推进，鸡群低头喝水，水线微微晃动"}` },
-      { role: 'user', content: `口播这一句：${text}\n段落作用：${role || ''}\n希望的素材分类：${catName}${sub ? ' / ' + sub : ''}\n动物：${animal || (product?.animals || '不限')}` }
+      { role: 'user', content: `口播这一句：${text}\n段落作用：${role || ''}\n${visual ? `分镜表里这个镜头的画面要求：${visual}（按这个来写）\n` : ''}希望的素材分类：${catName}${sub ? ' / ' + sub : ''}\n动物：${animal || (product?.animals || '不限')}` }
     ], { json: true });
     const d = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || raw);
     return { prompt: String(d.prompt || fallback.prompt), motion: String(d.motion || fallback.motion) };
