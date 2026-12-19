@@ -4,15 +4,28 @@ import fs from 'node:fs';
 const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 
 // 通义千问3-TTS 的系统音色（走 multimodal-generation 接口）
+// 系统音色：不用人名，按「听起来像谁」描述。group：接地气 / 方言口音 / 标准普通话
 export const SYSTEM_VOICES = [
-  ['Cherry', '芊悦', '女', '阳光积极、亲切自然'],
-  ['Serena', '苏瑶', '女', '温柔知性'],
-  ['Chelsie', '千雪', '女', '甜美二次元'],
-  ['Ethan', '晨煦', '男', '阳光温暖、有活力'],
-  ['Dylan', '晓东', '男', '北京话'],
-  ['Sunny', '晴儿', '女', '四川话'],
-  ['Rocky', '阿强', '男', '粤语']
-].map(([voice, name, gender, desc]) => ({ id: 'qwen3:' + voice, kind: 'system', engine: 'qwen3', voice, name, gender, desc, tags: [gender + '声'] }));
+  ['Arthur', '农村老大爷', '男', '朴实沧桑，像村里讲古的老人', '接地气'],
+  ['Vincent', '中年大叔', '男', '嗓子沙哑有力，像跑过很多养殖场的老师傅', '接地气'],
+  ['Marcus', '陕西口音', '男', '陕西汉子，朴实厚重', '方言口音'],
+  ['Eric', '四川口音', '男', '四川大哥，爽快随性', '方言口音'],
+  ['Sunny', '四川口音', '女', '四川妹子，声音甜', '方言口音'],
+  ['Dylan', '北京口音', '男', '北京胡同小伙', '方言口音'],
+  ['Peter', '天津口音', '男', '天津腔，有点相声味', '方言口音'],
+  ['Jada', '上海口音', '女', '上海大姐，热情爽利', '方言口音'],
+  ['Li', '南京口音', '男', '说话慢，有耐心', '方言口音'],
+  ['Roy', '闽南口音', '男', '闽南腔，诙谐活泼', '方言口音'],
+  ['Rocky', '粤语', '男', '粤语大哥，幽默', '方言口音'],
+  ['Kiki', '粤语', '女', '粤语女声，甜', '方言口音'],
+  ['Ethan', '阳光男声', '男', '普通话带点北方口音，有活力', '标准普通话'],
+  ['Andre', '稳重男声', '男', '低沉有磁性，听着踏实', '标准普通话'],
+  ['Neil', '播报男声', '男', '字正腔圆，像新闻主播', '标准普通话'],
+  ['Cherry', '亲切女声', '女', '阳光亲切，像邻家姑娘', '标准普通话'],
+  ['Serena', '温柔女声', '女', '温柔，语速平稳', '标准普通话'],
+  ['Maia', '知性女声', '女', '知性温和', '标准普通话'],
+  ['Elias', '讲解女声', '女', '讲知识条理清楚，像老师', '标准普通话']
+].map(([voice, name, gender, desc, group]) => ({ id: 'qwen3:' + voice, kind: 'system', engine: 'qwen3', voice, name: `${name}（${gender}）`, gender, desc, group, tags: [gender + '声', group] }));
 
 // 旧数据里的音色是 'Cherry' 这样的名字，统一换成音色库里的 id
 export const normId = v => !v ? '' : v.includes(':') ? v : 'qwen3:' + v;

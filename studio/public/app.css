@@ -186,3 +186,13 @@
 .fbbtn:hover { border-color: var(--ink, #333); }
 .askbox textarea { font: inherit; padding: 8px; border-radius: 6px; border: 1px solid var(--line, #ddd); box-sizing: border-box; }
 .page:not(#page-settings) .q > small { display: none; }
+
+.catmgr { margin-top: 10px; border: 1px dashed var(--line, #ccc) !important; justify-content: center !important; }
+.catbox { width: min(640px, 94vw); max-height: 82vh; overflow: auto; }
+.catrow { border-top: 1px solid var(--line, #eee); padding: 10px 0; }
+.subchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.subchip { display: inline-flex; align-items: center; gap: 2px; background: var(--bg2, #f2f2ee); border-radius: 12px; padding: 2px 4px 2px 10px; font-size: 13px; }
+.subchip > span { cursor: pointer; }
+.subchip button { border: 0; background: none; cursor: pointer; color: var(--muted, #888); font-size: 14px; padding: 0 4px; }
+
+.brand-logo { width: 46px; height: 46px; object-fit: contain; background: #fff; border-radius: 10px; padding: 5px; border: 1px solid var(--line, #e2e0d8); flex: none; }

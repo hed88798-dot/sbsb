@@ -10,7 +10,7 @@ import { renderJob, probeMaterial, grabFrames, subsFilter } from './lib/render.j
 import * as director from './lib/director.js';
 import * as h3 from './lib/h3.js';
 import * as lipsync from './lib/lipsync.js';
-import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, PROFILE, BLOCK_RISKS, catName, roleKey } from './lib/taxonomy.js';
+import { CATS, ROLES, DEFAULT_MAP, MAP_NOTES, PROFILE, BLOCK_RISKS, catName, roleKey, setCats, LOCKED_CATS, DEFAULT_CATS } from './lib/taxonomy.js';
 import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
 import * as plan from './lib/plan.js';
@@ -62,7 +62,8 @@ config.prices.lipPerSec = config.prices.lipPerSec ?? 0.072; // 开源 LatentSync
 config.voice = normId(config.voice || 'Cherry');
 let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
 let presenters = load('presenters', []); // 数字人形象
-let clips = load('clips', []);           // 数字人资产库：每个形象的出镜底片（不同场景、姿势、动作）
+let clips = load('clips', []);
+{ const saved = load('cats', null); if (Array.isArray(saved) && saved.length) setCats(saved); } // 企业自己改过的素材分类           // 数字人资产库：每个形象的出镜底片（不同场景、姿势、动作）
 const voiceEntry = id => findVoice(voices.filter(v => v.status === 'OK'), id, config.voice);
 const voiceName = id => { const v = findVoice(voices, id, config.voice); return v ? v.name : ''; };
 const presenterById = id => presenters.find(p => p.id === id) || null;
@@ -718,6 +719,26 @@ const routes = {
   },
   // ---------- 数字人形象 ----------
   // ---------- 数字人资产库 ----------
+  // ---------- 素材分类：企业自己加、改名、删 ----------
+  'POST /api/cats': async body => {
+    const name = s => String(s || '').trim().slice(0, 12);
+    const act = body.action, c = CATS.find(x => x.id === body.cat);
+    if (act === 'addCat') { const n = name(body.name); if (!n) throw new Error('写一个分类名'); if (CATS.some(x => x.name === n)) throw new Error('已经有这个分类了'); CATS.push({ id: newId('k'), name: n, subs: [] }); }
+    else if (!c) throw new Error('分类不存在');
+    else if (act === 'renameCat') { const n = name(body.name); if (!n) throw new Error('写一个分类名'); if (CATS.some(x => x !== c && x.name === n)) throw new Error('已经有这个分类了'); c.name = n; }
+    else if (act === 'delCat') {
+      if (LOCKED_CATS.includes(c.id)) throw new Error('「产品」分类出片要用，不能删，可以改名');
+      const n = materials.filter(m => m.cat === c.id).length;
+      materials.forEach(m => { if (m.cat === c.id) { m.cat = ''; m.sub = ''; } }); save('materials', materials);
+      CATS.splice(CATS.indexOf(c), 1); save('cats', CATS); return { cats: CATS, moved: n };
+    }
+    else if (act === 'addSub') { const n = name(body.name); if (!n) throw new Error('写一个小类名'); if (c.subs.includes(n)) throw new Error('已经有这个小类了'); c.subs.push(n); }
+    else if (act === 'renameSub') { const o = String(body.sub || ''), n = name(body.name); if (!c.subs.includes(o) || !n) throw new Error('小类不对'); if (c.subs.includes(n)) throw new Error('已经有这个小类了'); c.subs[c.subs.indexOf(o)] = n; materials.forEach(m => { if (m.cat === c.id && m.sub === o) m.sub = n; }); save('materials', materials); }
+    else if (act === 'delSub') { const o = String(body.sub || ''); c.subs = c.subs.filter(x => x !== o); materials.forEach(m => { if (m.cat === c.id && m.sub === o) m.sub = ''; }); save('materials', materials); }
+    else if (act === 'reset') setCats(DEFAULT_CATS);
+    else throw new Error('操作不对');
+    save('cats', CATS); return { cats: CATS };
+  },
   // ---------- 试用反馈：员工点右下角「反馈」写的意见，连同当时在哪个页面、最近的报错一起存下来 ----------
   'POST /api/feedback': async body => {
     const text = String(body.text || '').trim().slice(0, 2000);

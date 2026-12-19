@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const pct = v => Math.round((v || 0) * 100) + '%';
 const lvl = v => v >= 0.6 ? 'r' : v >= 0.4 ? 'a' : 'g';
 const okVoices = () => S.voices.filter(v => v.status === undefined || v.status === 'OK');
-const voiceLabel = v => `${v.name}${v.gender ? '（' + v.gender + (v.desc ? '·' + v.desc : '') + '）' : v.desc ? '（' + v.desc + '）' : ''}${v.kind === 'clone' ? ' · 复刻' : ''}`;
+const voiceLabel = v => v.kind === 'system' ? `${v.name} · ${v.desc}` : `${v.name}${v.gender ? '（' + v.gender + (v.desc ? '·' + v.desc : '') + '）' : v.desc ? '（' + v.desc + '）' : ''}${v.kind === 'clone' ? ' · 复刻' : ''}`;
 const voiceOpts = () => okVoices().map(v => `<option value="${v.id}">${esc(voiceLabel(v))}</option>`).join('');
 const voiceById = id => S.voices.find(v => v.id === id);
 const AVATAR = { none: '素材混剪', mix: '数字人混剪', full: '纯数字人口播', ends: '数字人混剪', rotate: '三种轮换' };
@@ -98,7 +98,7 @@ function renderAll() {
   const prodOpts = S.products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
   for (const id of ['bProduct', 'sProduct']) { const el = $('#' + id), keep = el.value; el.innerHTML = prodOpts + '<option value="">不讲具体产品（科普）</option>'; if (el.dataset.init && (keep === '' || S.products.some(p => p.id === keep))) el.value = keep; el.dataset.init = 1; }
   const accOpts = S.accounts.map(a => `<option value="${a.id}">${esc(accName(a.id))}</option>`).join('');
-  const sa = $('#sAccount').value; $('#sAccount').innerHTML = '<option value="">暂不指定</option>' + accOpts; $('#sAccount').value = sa;
+  const sa = $('#sAccount').value; $('#sAccount').innerHTML = '<option value="">请选择账号</option>' + accOpts; $('#sAccount').value = sa;
   const va = $('#vAccount').value; $('#vAccount').innerHTML = '<option value="">全部账号</option>' + accOpts; $('#vAccount').value = va;
   const fp = $('#fProduct').value; $('#fProduct').innerHTML = '<option value="">全部产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join(''); $('#fProduct').value = fp;
   const vo = voiceOpts();
@@ -116,12 +116,21 @@ function renderAll() {
    ========================================================= */
 const LEARN = [['open', '开头方式'], ['order', '段落顺序和每段的作用'], ['syntax', '句式（反问、比例、自问自答、口诀）'], ['tone', '口吻和句子长短'], ['ending', '结尾的引导方式（赠品、限时）']];
 const HOOKS = ['提问', '提醒', '反常识', '场景代入', '列数字', '讲故事'];
-const STRUCTS = ['', '痛点 → 原因 → 方案 → 用法 → 下单', '场景 → 问题 → 方案 → 用法 → 下单', '知识点 1/2/3 → 产品 → 用法 → 下单', '提问 → 误区 → 正确做法 → 关注'];
+// 文案结构跟着「这条视频要干什么」走：科普不出现「下单」，带货才有
+const STRUCTS_BY = {
+  daihuo: ['痛点 → 原因 → 方案 → 用法 → 下单', '场景 → 问题 → 方案 → 用法 → 下单', '知识点 1/2/3 → 产品 → 用法 → 下单'],
+  yinliu: ['痛点 → 原因 → 留个悬念 → 私信领方案', '知识点 → 常见误区 → 评论区留言', '提问 → 误区 → 正确做法 → 关注'],
+  kepu: ['提问 → 误区 → 正确做法 → 关注', '知识点 1/2/3 → 总结', '场景 → 原因 → 怎么预防']
+};
+const NATURE_NOTE = { daihuo: '结尾引导挂车下单，只分到产品已上架的平台', yinliu: '结尾引导私信、留言，不直接卖货', kepu: '只讲养殖知识，不推销产品、不引导下单' };
 const newCopy = () => ({ mode: 'own', scripts: [''], refText: '', skeleton: null, learn: ['open', 'order', 'syntax', 'tone'], hooks: [], structure: '', emphasis: '', paste: false });
 const CB = newCopy(), CSg = newCopy();
 CSg.mode = 'ai';
 
 function renderCopy(el, C, single) {
+  const nat = single ? segVal('sNature') : ($('#bNature [aria-pressed="true"]')?.dataset.n || 'daihuo');
+  const STRUCTS = ['', ...STRUCTS_BY[nat]]; if (C.structure && !STRUCTS.includes(C.structure)) C.structure = '';
+  const cfgNode = el.dataset.cfg && document.getElementById(el.dataset.cfg); if (cfgNode) cfgNode.remove();
   const n = C.scripts.filter(x => x.trim()).length;
   const modeBtn = (k, t, d) => `<button class="mode" data-mode="${k}" aria-pressed="${C.mode === k}"><b>${t}</b><small>${d}</small></button>`;
   let body = '';
@@ -150,7 +159,9 @@ function renderCopy(el, C, single) {
   }
   const emph = C.mode === 'own' ? '' : `<div class="panel" style="margin-top:16px"><h3>这次要强调的（可不填）</h3><p class="hint">本月活动、新规格、季节提醒之类的临时信息。长期不变的卖点请写在「产品库」里。</p><textarea class="plain" rows="2" data-emph placeholder="例如：12 月起有 1000 毫升新规格；入冬降温，提醒注意保温">${esc(C.emphasis)}</textarea></div>`;
   el.innerHTML = `<div class="modes">${modeBtn('own', '用企业自己的文案', single ? '贴一篇，不改字，只分段、配画面、配音，照样做合规检查。' : '贴几篇就出几条。不改字，只分段、配画面、配音，照样做合规检查。')}${modeBtn('ref', '参考一篇文案仿写', '可以是别家的爆款。先拆出骨架给你看，再按骨架给这个产品写新的。')}${modeBtn('ai', 'AI 按产品资料写', '只用产品资料，开头和结构轮换，避开文案库里说过的。')}</div>${body}${emph}`;
+  if (cfgNode) { if (el.dataset.cfgPos === 'end') el.appendChild(cfgNode); else el.querySelector('.modes').after(cfgNode); } // 批量：文案贴完再设置；单条：先定方向再写/贴
   if (!el._bound) bindCopy(el, C, single);
+  if (single) renderStudioCfg();
 }
 function bindCopy(el, C, single) {
   el._bound = true;
@@ -203,7 +214,10 @@ function renderBatchCfg() {
   $('#bPstat').innerHTML = p ? Object.entries(S.plats).map(([k, v]) => `<span class="flag ${!p.carts || p.carts[k] !== false ? 'g' : 'n'}">${v} ${!p.carts || p.carts[k] !== false ? '已上架' : '未上架'}</span>`).join(' ') : '';
   const own = CB.mode === 'own', n = CB.scripts.filter(x => x.trim()).length;
   $('#bCountWrap').classList.toggle('hide', own); $('#bCountOwn').classList.toggle('hide', !own);
-  $('#bCountOwn').textContent = `用企业自己的文案：${n} 篇 → ${n} 条`;
+  $('#bCountQ').textContent = own ? '做多少条' : '做多少条、多长';
+  $('#bCountOwn').textContent = `贴了 ${n} 篇文案，就出 ${n} 条，时长跟着文案走`;
+  $('#bPstat').classList.toggle('hide', nature !== 'daihuo'); // 上架情况只对带货有用
+  $('#bProductLbl').textContent = nature === 'kepu' ? '跟哪个产品相关' : '讲哪个产品';
   const count = own ? n : +segVal('bCount');
   $('#bEst').textContent = `${count} 条 · 分配到 ${$$('[data-bacc]:checked').length} 个账号`;
   if (!$('#bCopy').innerHTML) renderCopy($('#bCopy'), CB, false);
@@ -214,7 +228,7 @@ function renderBatchCfg() {
   renderPref();
 }
 $('#bProduct').onchange = renderBatchCfg;
-$('#bNature').addEventListener('click', e => { const b = e.target.closest('.pick'); if (!b) return; $$('#bNature .pick').forEach(x => x.setAttribute('aria-pressed', x === b)); renderBatchCfg(); });
+$('#bNature').addEventListener('click', e => { const b = e.target.closest('.pick'); if (!b) return; $$('#bNature .pick').forEach(x => x.setAttribute('aria-pressed', x === b)); renderBatchCfg(); renderCopy($('#bCopy'), CB, false); });
 $('#bAccs').addEventListener('change', renderBatchCfg);
 $('#bCount').addEventListener('segchange', renderBatchCfg);
 $('#bAvatar').addEventListener('segchange', renderBatchCfg);
@@ -471,7 +485,15 @@ $('#stepper').onclick = e => { const b = e.target.closest('button'); if (b && +b
 $$('[data-back]').forEach(b => b.onclick = () => goStep(+b.dataset.back));
 const sNature = () => segVal('sNature');
 renderCopy($('#sCopy'), CSg, true); $('#sGo').textContent = '写 3 版文案';
+function renderStudioCfg() {
+  const nat = segVal('sNature'), own = CSg.mode === 'own';
+  $('#sBandWrap').classList.toggle('hide', own); // 用自己的文案：时长就是文案的长度，不用选
+  $('#sNatureNote').textContent = NATURE_NOTE[nat];
+  $('#sProductLbl').textContent = nat === 'kepu' ? '跟哪个产品相关（科普不会推销它，只用来查合规）' : '讲哪个产品';
+}
+$('#sNature').addEventListener('segchange', () => renderCopy($('#sCopy'), CSg, true));
 $('#sGo').onclick = async () => {
+  if (!$('#sAccount').value && S.accounts.length) { $('#sAccount').focus(); return toast('先选发到哪个账号（同一账号近期用过的画面会自动避开）'); }
   if (CSg.mode === 'own' && !CSg.scripts[0]?.trim()) return toast('先贴企业文案');
   if (CSg.mode === 'ref' && !CSg.skeleton) return toast('先拆解参考文案的骨架');
   const b = $('#sGo'), old = b.textContent; b.disabled = true; b.textContent = CSg.mode === 'own' ? '正在分段、检查…' : 'AI 正在写…';
@@ -681,13 +703,14 @@ function renderAssets() {
   const cnt = (c, s) => ok.filter(m => m.cat === c && (s === undefined || m.sub === s)).length;
   $('#tree').innerHTML = `<button data-c="all" aria-current="${cur.cat === 'all'}">全部 <span>${ok.length}</span></button><button data-c="pending" class="pend" aria-current="${cur.cat === 'pending'}">待整理 <span class="pend">${pend.length}</span></button><hr>` +
     S.cats.map(c => `<button data-c="${c.id}" aria-current="${cur.cat === c.id && !cur.sub}">${c.name} <span>${cnt(c.id)}</span></button>` + (cur.cat === c.id ? [...c.subs, ''].map(s => (s || cnt(c.id, '')) ? `<button class="sub" data-c="${c.id}" data-s="${s || '_none'}" aria-current="${cur.sub === (s || '_none')}">${s || '未分小类'} <span>${cnt(c.id, s)}</span></button>` : '').join('') : '')).join('') +
-    `<hr><button data-c="off" aria-current="${cur.cat === 'off'}">已停用 <span>${S.materials.filter(m => m.status === 'off' && ofType(m)).length}</span></button>`;
+    (ok.some(m => !m.cat) ? `<button data-c="none" aria-current="${cur.cat === 'none'}">未分类 <span>${ok.filter(m => !m.cat).length}</span></button>` : '') +
+    `<hr><button data-c="off" aria-current="${cur.cat === 'off'}">已停用 <span>${S.materials.filter(m => m.status === 'off' && ofType(m)).length}</span></button><button class="catmgr" data-catmgr>管理分类</button>`;
   if (cur.cat === 'pending') return renderPending();
   const fsz = $('#fShot').value, fa = $('#fAnimal').value, fp = $('#fProduct').value, fs = $('#fSource').value, fo = $('#fOri').value, q = $('#fSearch').value.trim(), sort = $('#fSort').value;
-  const list = S.materials.filter(ofType).filter(m => cur.cat === 'off' ? m.status === 'off' : m.status === 'ok' && (cur.cat === 'all' || m.cat === cur.cat) && (!cur.sub || (cur.sub === '_none' ? !m.sub : m.sub === cur.sub)))
+  const list = S.materials.filter(ofType).filter(m => cur.cat === 'off' ? m.status === 'off' : m.status === 'ok' && (cur.cat === 'all' || (cur.cat === 'none' ? !m.cat : m.cat === cur.cat)) && (!cur.sub || (cur.sub === '_none' ? !m.sub : m.sub === cur.sub)))
     .filter(m => (!fa || m.animal === fa) && (!fp || m.productId === fp) && (!fs || m.source === fs) && (!fo || m.orient === fo) && (!fsz || m.shotSize === fsz) && (!q || [m.name, m.desc, m.useNote, m.fileName, ...(m.tags || [])].some(t => (t || '').includes(q))))
     .sort((a, b) => sort === 'least' ? (u[a.id]?.n || 0) - (u[b.id]?.n || 0) : sort === 'most' ? (u[b.id]?.n || 0) - (u[a.id]?.n || 0) : b.createdAt - a.createdAt);
-  const title = cur.cat === 'all' ? (LT === 'image' ? '全部图片' : '全部视频素材') : cur.cat === 'off' ? '已停用（不会被用来出片）' : catName(cur.cat) + (cur.sub ? ' / ' + (cur.sub === '_none' ? '未分小类' : cur.sub) : '');
+  const title = cur.cat === 'all' ? (LT === 'image' ? '全部图片' : '全部视频素材') : cur.cat === 'off' ? '已停用（不会被用来出片）' : cur.cat === 'none' ? '未分类' : catName(cur.cat) + (cur.sub ? ' / ' + (cur.sub === '_none' ? '未分小类' : cur.sub) : '');
   const prodOpt = '<option value="">不属于某个产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join('');
   $('#libMain').innerHTML = `<div class="spread" style="margin-bottom:10px"><b>${title}</b><span class="small muted">${list.length} ${UNIT()}${LT === 'image' ? ' · 点图片可以看大图、改档案' : ' · 鼠标放在画面上可以预览'}</span></div>` +
     (list.length ? `<div class="mgrid">${list.map(m => assetCard(m)).join('')}</div>` : `<div class="empty">${S.materials.length ? (LT === 'image' ? '这里还没有图片。' : '这里还没有素材。') : (LT === 'image' ? '还没有图片。点右上角「上传图片」，传几张鸡舍、猪舍实拍照片和产品图。' : '素材库是空的。点右上角「上传视频」，先传几段企业实拍。')}</div>`) +
@@ -1202,8 +1225,9 @@ async function impMatch() {
    ========================================================= */
 function renderVoices() {
   const kindName = { system: '系统音色', clone: '复刻', custom: '手动添加' }, stName = { OK: '<span class="flag g">可用</span>', DEPLOYING: '<span class="flag a">审核中</span>', UNDEPLOYED: '<span class="flag r">没通过</span>' };
-  $('#vRows').innerHTML = S.voices.map(v => `<tr><td><b>${esc(v.name)}</b>${v.id === S.config.voice ? ' <span class="flag g">默认</span>' : ''}<div class="small muted">${esc(v.voice || '')}${v.model ? ' · ' + esc(v.model) : ''}</div></td>
-    <td>${esc([v.gender && v.gender + '声', v.desc].filter(Boolean).join('，'))}</td><td>${kindName[v.kind] || ''}${v.mock ? '（示例）' : ''}</td><td>${stName[v.status || 'OK'] || esc(v.status)}${v.error ? `<div class="small" style="color:var(--seal)">${esc(v.error)}</div>` : ''}</td>
+  const GO = { '接地气': 0, '方言口音': 1, '标准普通话': 2 };
+  $('#vRows').innerHTML = [...S.voices].sort((a, b) => (a.kind === 'system' ? GO[a.group] ?? 3 : -1) - (b.kind === 'system' ? GO[b.group] ?? 3 : -1)).map(v => `<tr><td><b>${esc(v.name)}</b>${v.id === S.config.voice ? ' <span class="flag g">默认</span>' : ''}</td>
+    <td>${esc(v.kind === 'system' ? v.desc : [v.gender && v.gender + '声', v.desc].filter(Boolean).join('，'))}</td><td>${v.kind === 'system' ? esc(v.group || '') : kindName[v.kind] || ''}${v.mock ? '（示例）' : ''}</td><td>${stName[v.status || 'OK'] || esc(v.status)}${v.error ? `<div class="small" style="color:var(--seal)">${esc(v.error)}</div>` : ''}</td>
     <td class="nw"><button class="btn tiny" data-vplay="${v.id}">试听</button>${v.id !== S.config.voice && (v.status || 'OK') === 'OK' ? ` <button class="btn tiny" data-vdef="${v.id}">设为默认</button>` : ''}${v.kind !== 'system' ? ` <button class="btn tiny" data-vren="${v.id}">改名</button> <button class="btn tiny" data-vdel="${v.id}">删除</button>` : ''}</td></tr>`).join('');
   if (S.voices.some(v => v.status === 'DEPLOYING')) { clearTimeout(renderVoices._t); renderVoices._t = setTimeout(refresh, 4000); }
 }
@@ -1475,3 +1499,32 @@ $('#fbBtn').onclick = () => {
     catch (err) { toast(err.message); }
   });
 };
+
+
+// ---------- 管理素材分类：加、改名、删 ----------
+function openCatMgr() {
+  const w = document.createElement('div'); w.className = 'askmask';
+  const draw = () => {
+    w.innerHTML = `<div class="askbox catbox" role="dialog" aria-modal="true"><div class="spread"><b style="font-size:16px">管理素材分类</b><button class="btn tiny" data-k="close">完成</button></div>
+      <div class="small muted" style="margin:4px 0 12px">删掉的分类，里面的素材会放到「未分类」；删掉的小类，素材留在大类里。</div>
+      ${S.cats.map(c => `<div class="catrow"><div class="spread"><b>${esc(c.name)}</b><span><button class="btn tiny" data-k="renameCat" data-cat="${c.id}">改名</button> ${c.id === 'product' ? '' : `<button class="btn tiny" data-k="delCat" data-cat="${c.id}">删除</button>`}</span></div>
+        <div class="subchips">${c.subs.map(sb => `<span class="subchip"><span data-k="renameSub" data-cat="${c.id}" data-sub="${esc(sb)}" title="点一下改名">${esc(sb)}</span><button data-k="delSub" data-cat="${c.id}" data-sub="${esc(sb)}" title="删除">×</button></span>`).join('')}<button class="btn tiny" data-k="addSub" data-cat="${c.id}">＋ 小类</button></div></div>`).join('')}
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-k="addCat">＋ 新的大类</button><button class="btn" data-k="reset" style="margin-left:auto">恢复默认分类</button></div></div>`;
+  };
+  draw(); document.body.appendChild(w);
+  w.addEventListener('click', async e => {
+    const b = e.target.closest('[data-k]'); if (!b) { if (e.target === w) { w.remove(); renderAssets?.(); } return; }
+    const k = b.dataset.k, cat = b.dataset.cat, sub = b.dataset.sub, c = S.cats.find(x => x.id === cat);
+    if (k === 'close') { w.remove(); return refresh(); }
+    let body = { action: k, cat, sub };
+    if (k === 'addCat') { const n = await askText('新大类的名字（比如：牛羊场景）'); if (!n) return; body.name = n; }
+    if (k === 'renameCat') { const n = await askText('改成什么名字？', c.name); if (!n || n === c.name) return; body.name = n; }
+    if (k === 'addSub') { const n = await askText(`在「${c.name}」里加一个小类（比如：犊牛）`); if (!n) return; body.name = n; }
+    if (k === 'renameSub') { const n = await askText('改成什么名字？', sub); if (!n || n === sub) return; body.name = n; }
+    if (k === 'delCat') { const n = S.materials.filter(m => m.cat === cat).length; if (!confirm(`删除「${c.name}」分类？${n ? `里面的 ${n} 段素材会放到「未分类」。` : ''}`)) return; }
+    if (k === 'delSub' && !confirm(`删除小类「${sub}」？素材会留在「${c.name}」里。`)) return;
+    if (k === 'reset' && !confirm('恢复成系统默认的分类？你加的分类会去掉，里面的素材放到「未分类」。')) return;
+    try { const r = await api('POST', '/api/cats', body); S.cats = r.cats; draw(); } catch (err) { toast(err.message, 4000); }
+  });
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-catmgr]')) openCatMgr(); });

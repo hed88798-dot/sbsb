@@ -1,6 +1,6 @@
 // 去重与配画面：文案相似度、镜头重合度、按账号冷却挑素材
 import { DEFAULT_MAP, roleKey, roleName, animalsOf, SUB_HINTS, CATS, BLOCK_RISKS } from './taxonomy.js';
-const CAT_NAMES = Object.fromEntries(CATS.map(c => [c.id, c.name]));
+const CAT_NAMES = new Proxy({}, { get: (t, k) => CATS.find(c => c.id === k)?.name }); // 分类可以改名，每次现查
 export const COOL_DAYS = 7;          // 同一账号 7 天内用过的镜头尽量不再用
 export const SHOT_BUCKET = 3;        // 同一段视频素材，每 3 秒算一个不同的镜头
 export const CPS = 4.5;              // 口播语速：每秒约 4.5 个字

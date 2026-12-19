@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>企业成片工作台</title>
+<title>诺邦生物 · 短视频工作台</title>
 <link rel="stylesheet" href="/v4.css">
 <link rel="stylesheet" href="/app.css">
 </head>
@@ -11,8 +11,8 @@
 <div class="app">
   <aside class="rail">
     <div class="brand">
-      <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small id="verTag">v3.1</small></div>
+      <img class="brand-logo" src="/logo-mark.png" alt="">
+      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.1</span></small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group">制作</div>
@@ -42,32 +42,28 @@
 
     <!-- ============ 批量生产 ============ -->
     <section class="page active" id="page-batch">
-      <div class="panel cfg">
-        <div><div class="q">发到哪些账号</div><div class="accs" id="bAccs"></div></div>
+      <div id="bCopy" data-cfg="bCfg" data-cfg-pos="end"></div>
+      <div class="panel cfg cfg-after-modes" id="bCfg" style="margin:16px 0">
         <div><div class="q">这批视频要干什么</div><div class="pick-list" id="bNature"></div></div>
-        <div><div class="q">讲哪个产品</div><select id="bProduct"></select><div class="pstat" id="bPstat" style="margin-top:8px"></div></div>
+        <div><div class="q" id="bProductLbl">讲哪个产品</div><select id="bProduct"></select><div class="pstat" id="bPstat" style="margin-top:8px"></div></div>
         <div>
-          <div class="q">做多少条、多长</div>
-          <div id="bCountWrap"><div class="seg-group" id="bCount"><button data-v="3">3 条</button><button data-v="5" aria-pressed="true">5 条</button><button data-v="10">10 条</button></div><div style="height:10px"></div></div>
-          <div class="small muted hide" id="bCountOwn" style="margin-bottom:10px"></div>
-          <div class="seg-group" id="bBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" aria-pressed="true">30–60 秒</button><button data-v="60-90">60–90 秒</button></div>
+          <div class="q" id="bCountQ">做多少条、多长</div>
+          <div id="bCountWrap"><div class="seg-group" id="bCount"><button data-v="3">3 条</button><button data-v="5" aria-pressed="true">5 条</button><button data-v="10">10 条</button></div><div style="height:10px"></div>
+          <div class="seg-group" id="bBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" aria-pressed="true">30–60 秒</button><button data-v="60-90">60–90 秒</button></div></div>
+          <div class="small muted hide" id="bCountOwn"></div>
         </div>
+        <div><div class="q">发到哪些账号</div><div class="accs" id="bAccs"></div></div>
         <div class="wide2">
-          <div class="q">每条之间怎么拉开差异<small>平台会压制画面雷同的视频，只换文案不够</small></div>
-          <div class="checks-col">
-            <label><input type="checkbox" checked disabled><span>画面各不相同（按分类轮换镜头，同一账号 7 天内尽量不用同一个镜头）</span></label>
-          </div>
-          <div class="q" style="margin-top:12px">配音音色<small>选几个就轮换着用，在「音色库」里管理</small></div>
-          <div class="learn" id="bVoices" style="margin:0"></div>
-        </div>
-        <div class="wide2">
-          <div class="q">出片方式<small>数字人优先用资产库里的底片改口型（快、便宜），没有底片才用照片现生成；数字人只能讲解、介绍产品，不能以兽医、专家身份推荐</small></div>
+          <div class="q">出片方式</div>
           <div class="seg-group" id="bAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button><button data-v="rotate">三种轮换（做对比）</button></div>
-          <div id="bPresenterWrap" class="hide" style="margin-top:10px"><label class="field" style="margin:0"><span>数字人形象（用数字人的那几条，配音自动换成这个形象的默认音色）</span><select id="bPresenter"></select></label></div>
+          <div id="bPresenterWrap" class="hide" style="margin-top:10px"><label class="field" style="margin:0"><span>数字人形象（用数字人的那几条，配音用这个形象的默认音色）</span><select id="bPresenter"></select></label></div>
+        </div>
+        <div class="wide2">
+          <div class="q">配音音色（选几个就轮换着用）</div>
+          <div class="learn" id="bVoices" style="margin:0"></div>
         </div>
       </div>
       <div id="bPref" style="margin-top:16px"></div>
-      <div id="bCopy" style="margin-top:16px"></div>
       <div class="step-foot"><span class="small muted" id="bEst"></span><button class="btn primary" id="bGen">生成这一批</button></div>
       <div class="banner hide" id="bGap" style="margin-top:14px"></div>
       <div id="bResult" style="margin-top:16px"></div>
@@ -82,15 +78,15 @@
         <button data-step="4"><span class="n">4</span><span class="lbl"><b>生成与预览</b><small>确认后出片</small></span></button>
       </div>
       <div class="step active" id="step1">
-        <div class="panel" style="margin-bottom:16px">
+        <div class="panel cfg-after-modes" id="sCfg" style="margin:16px 0">
           <div class="grid2f">
-            <div><div class="q">这条视频要干什么</div><div class="seg-group" id="sNature"><button data-v="kepu">科普</button><button data-v="yinliu">引流</button><button data-v="daihuo" aria-pressed="true">带货</button></div></div>
-            <div><div class="q">目标时长</div><div class="seg-group" id="sBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" aria-pressed="true">30–60 秒</button><button data-v="60-90">60–90 秒</button></div></div>
-            <label class="field" style="margin:0"><span>讲哪个产品</span><select id="sProduct"></select></label>
+            <div><div class="q">这条视频要干什么</div><div class="seg-group" id="sNature"><button data-v="kepu">科普</button><button data-v="yinliu">引流</button><button data-v="daihuo" aria-pressed="true">带货</button></div><div class="small muted" id="sNatureNote" style="margin-top:6px"></div></div>
+            <label class="field" style="margin:0"><span id="sProductLbl">讲哪个产品</span><select id="sProduct"></select></label>
+            <div id="sBandWrap"><div class="q">目标时长</div><div class="seg-group" id="sBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" aria-pressed="true">30–60 秒</button><button data-v="60-90">60–90 秒</button></div></div>
             <label class="field" style="margin:0"><span>发到哪个账号</span><select id="sAccount"></select></label>
           </div>
         </div>
-        <div id="sCopy"></div>
+        <div id="sCopy" data-cfg="sCfg"></div>
         <div class="step-foot"><span></span><button class="btn primary" id="sGo">写文案</button></div>
         <div id="sEdit" class="hide" style="margin-top:16px">
           <div class="panel">
@@ -154,7 +150,7 @@
         <div class="grid2f"><label class="field" style="margin:0"><span>默认音色（新建视频时默认用这个）</span><select id="vDefault"></select></label>
           <label class="field" style="margin:0"><span>试听用的文字</span><input type="text" id="vText" value="养鸡的朋友注意了，这几天降温，有三件事今天就要做。"></label></div>
       </div>
-      <table class="plain"><thead><tr><th>音色</th><th>适合</th><th>来源</th><th>状态</th><th></th></tr></thead><tbody id="vRows"></tbody></table>
+      <table class="plain"><thead><tr><th>音色</th><th>听起来</th><th>类型</th><th>状态</th><th></th></tr></thead><tbody id="vRows"></tbody></table>
       <audio id="vAudio" controls class="hide" style="margin-top:10px"></audio>
       <div class="two" style="margin-top:16px">
         <div class="panel"><h3>复刻自己的声音</h3>
