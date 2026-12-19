@@ -11,7 +11,7 @@
    brew install ffmpeg-full
    ```
    第一行装完后，终端会提示再运行两行 `eval ...` 的命令，照着复制粘贴即可。
-3. **启动**：在 `studio` 文件夹里双击 `start.command`。
+3. **启动**：在 `studio` 文件夹里双击 `start.command`（Mac）或 `start.bat`（Windows）。Windows 第一次会自动安装 FFmpeg，装好后再双击一次。
    第一次 Mac 可能提示「无法验证开发者」：右键点 `start.command` → 打开 → 再点「打开」。
    浏览器会自动打开 http://localhost:8686 。黑色终端窗口别关，关了工作台就停了。
 4. **先点「设置 → 测试合成和中文字幕」**，图里中文正常显示就没问题。
