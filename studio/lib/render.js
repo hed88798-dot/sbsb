@@ -95,6 +95,19 @@ async function makeShot(cfg, seg, i, dir) {
 
 // ---------- 整条视频 ----------
 // 分两步：先配音（要数字人的话提交数字人任务，返回 waiting，不占着队列）；数字人都好了再合成画面。
+// 字幕滤镜。Windows 上字体目录默认用系统字体文件夹（微软雅黑在里面）；
+// 路径里的「C:」会被 FFmpeg 当成参数分隔符，所以能用相对路径就用相对路径，不能才转义
+export function subsFilter(cfg, ass, cwd) {
+  let dirOpt = cfg.fontsDir || (process.platform === 'win32' ? path.join(process.env.WINDIR || 'C:\\Windows', 'Fonts') : '');
+  if (!dirOpt) return `subtitles=${ass}`;
+  dirOpt = dirOpt.replace(/'/g, '');
+  if (process.platform === 'win32') {
+    const rel = path.relative(cwd, dirOpt);
+    dirOpt = (!path.isAbsolute(rel) ? rel : dirOpt).replace(/\\/g, '/').replace(/:/g, '\\:');
+  }
+  return `subtitles=${ass}:fontsdir='${dirOpt}'`;
+}
+
 export async function renderJob(cfg, job, { product, materials, voice, presenter }, onStep) {
   const dir = path.join(JOBS_DIR, job.id);
   fs.mkdirSync(dir, { recursive: true });
@@ -154,7 +167,7 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
   fs.writeFileSync(path.join(dir, 'subs.ass'), buildAss({ cfg, segments: segs, total, approval }));
   const safeTitle = (job.title || '成片').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 30);
   const outName = `${safeTitle}_${job.id}.mp4`;
-  const vf = cfg.fontsDir ? `subtitles=subs.ass:fontsdir='${cfg.fontsDir.replace(/'/g, "")}'` : 'subtitles=subs.ass';
+  const vf = subsFilter(cfg, 'subs.ass', dir);
   await run(cfg.ffmpeg, ['-y', '-i', 'video.mp4', '-i', 'voice.wav', '-vf', vf, '-map', '0:v', '-map', '1:a',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
     '-movflags', '+faststart', '-shortest', path.join(OUTPUTS, outName)], { cwd: dir });

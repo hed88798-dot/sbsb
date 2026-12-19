@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 // 用 fileURLToPath：文件夹路径里有空格或中文时，new URL().pathname 会变成 %E4%B8%AD 这种编码，导致找不到文件
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const DATA = path.join(ROOT, 'data');
+// 桌面版把数据放在「文档」里（STUDIO_DATA），升级、卸载软件都不会丢；直接运行时还是放在 studio/data
+export const DATA = process.env.STUDIO_DATA || path.join(ROOT, 'data');
 export const MEDIA = path.join(DATA, 'media');
 export const OUTPUTS = path.join(DATA, 'outputs');
 export const JOBS_DIR = path.join(DATA, 'jobs');
@@ -35,7 +36,7 @@ export const DEFAULT_CONFIG = {
   textModel: 'qwen-plus',
   ttsModel: 'qwen3-tts-flash',
   voice: 'Cherry',
-  font: process.platform === 'darwin' ? 'PingFang SC' : 'Noto Sans CJK SC',
+  font: process.platform === 'darwin' ? 'PingFang SC' : process.platform === 'win32' ? 'Microsoft YaHei' : 'Noto Sans CJK SC',
   ffmpeg: 'ffmpeg',
   ffprobe: 'ffprobe',
   width: 1080,

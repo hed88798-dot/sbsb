@@ -1,0 +1,57 @@
+{
+  "name": "chengpian-studio",
+  "productName": "企业成片工作台",
+  "version": "3.0.0",
+  "description": "兽药企业短视频成片工作台（桌面版）",
+  "author": "企业成片工作台",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "dist": "node prepare.cjs && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.chengpian.studio",
+    "productName": "企业成片工作台",
+    "executableName": "ChengpianStudio",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "splash.html",
+      "build/icon.png",
+      "package.json",
+      "studio/**/*",
+      "!studio/data/**",
+      "!studio/start.*",
+      "!studio/.gitignore"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg",
+        "to": "ffmpeg"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "企业成片工作台",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "企业成片工作台-安装包-${version}.exe"
+    }
+  }
+}

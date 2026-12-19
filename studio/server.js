@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ROOT, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
 import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
-import { renderJob, probeMaterial, grabFrames } from './lib/render.js';
+import { renderJob, probeMaterial, grabFrames, subsFilter } from './lib/render.js';
 import * as director from './lib/director.js';
 import * as h3 from './lib/h3.js';
 import * as lipsync from './lib/lipsync.js';
@@ -20,7 +20,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '2.9.2';
+export const VERSION = '3.0.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -28,6 +28,11 @@ let config = { ...DEFAULT_CONFIG, ...load('config', {}) };
 // Homebrew 的普通 ffmpeg 不带字幕功能（libass），装了 ffmpeg-full 就自动用它
 const FULL = '/opt/homebrew/opt/ffmpeg-full/bin/';
 function preferFull(c) {
+  // 桌面版自带 FFmpeg（FFMPEG_PATH）：设置里还是默认值，或者是从 Mac 搬过来的路径（这台电脑上没有），就用自带的
+  for (const [k, env] of [['ffmpeg', 'FFMPEG_PATH'], ['ffprobe', 'FFPROBE_PATH']]) {
+    if (process.env[env] && (c[k] === k || (path.isAbsolute(c[k] || '') && !fs.existsSync(c[k])))) c[k] = process.env[env];
+  }
+  if (process.platform === 'win32' && /PingFang|Noto Sans CJK/.test(c.font || '')) c.font = 'Microsoft YaHei';
   if (fs.existsSync(FULL + 'ffmpeg')) {
     if (c.ffmpeg === 'ffmpeg') c.ffmpeg = FULL + 'ffmpeg';
     if (c.ffprobe === 'ffprobe') c.ffprobe = FULL + 'ffprobe';
@@ -460,10 +465,10 @@ const routes = {
   },
   'POST /api/test/ffmpeg': async () => {
     const v = await ffVersion(config);
-    if (!v.subtitles) throw new Error('现在用的 FFmpeg 没有字幕功能。请在终端运行 brew install ffmpeg-full，装完后重新启动工作台。');
+    if (!v.subtitles) throw new Error(process.platform === 'win32' ? '现在用的 FFmpeg 没有字幕功能。请到 gyan.dev 下载 full 或 essentials 版本，在启动页重新选择 ffmpeg.exe。' : '现在用的 FFmpeg 没有字幕功能。请在终端运行 brew install ffmpeg-full，装完后重新启动工作台。');
     const dir = path.join(MEDIA, '_test'); fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 't.ass'), `[Script Info]\nScriptType: v4.00+\nPlayResX: 540\nPlayResY: 960\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: S,${config.font},40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,20,20,20,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:02.00,S,,0,0,0,,字幕测试：中文显示正常\\N兽药字（示例）000000\n`);
-    const vf = config.fontsDir ? `subtitles=t.ass:fontsdir='${config.fontsDir}'` : 'subtitles=t.ass';
+    const vf = subsFilter(config, 't.ass', dir);
     await run(config.ffmpeg, ['-y', '-f', 'lavfi', '-i', 'color=c=0x2D6A4F:s=540x960:d=1', '-vf', vf, '-frames:v', '1', 't.jpg'], { cwd: dir });
     return { ...v, image: '/media/_test/t.jpg?' + Date.now() };
   },

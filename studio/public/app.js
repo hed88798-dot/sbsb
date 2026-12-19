@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '2.9.2';
+const APP_VERSION = '3.0.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -278,6 +278,18 @@ document.addEventListener('change', e => {
   const c = shotCtx(t.closest('[data-shot]').dataset.shot); c.segs[c.k].clipId = t.value || null; c.redraw();
 });
 function presenterClips(pid, status) { return (S.clips || []).filter(c => c.presenterId === pid && (!status || c.status === status)); }
+// 页面内的输入框（桌面版不支持浏览器自带的 prompt）：返回输入的文字，点取消返回 null
+function askText(title, def = '') {
+  return new Promise(resolve => {
+    const w = document.createElement('div'); w.className = 'askmask';
+    w.innerHTML = `<div class="askbox" role="dialog" aria-modal="true"><label>${esc(title)}</label><input type="text"><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-a="0">取消</button><button class="btn primary" data-a="1">确定</button></div></div>`;
+    document.body.appendChild(w);
+    const inp = w.querySelector('input'); inp.value = def; inp.focus(); inp.select();
+    const done = ok => { w.remove(); resolve(ok ? inp.value.trim() : null); };
+    w.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) done(b.dataset.a === '1'); else if (e.target === w) done(false); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+  });
+}
 async function onShotAction(e) {
   const b = e.target.closest('[data-sa]'), host = b.closest('[data-shot]'), c = shotCtx(host.dataset.shot), s = c.segs[c.k], act = b.dataset.sa;
   const repick = (seg, j) => api('POST', '/api/pick', { segment: seg, productId: c.productId, account: c.account, used: c.segs.filter((x, q) => q !== j && x.materialId).map(x => x.materialId) });
@@ -559,7 +571,7 @@ function renderVideos() {
 }
 $('#vAccount').onchange = renderVideos;
 $('#page-videos').addEventListener('click', async e => {
-  const r = e.target.closest('[data-rv]'); if (r) { let note = ''; if (r.dataset.rv === 'returned') { note = prompt('退回原因（可不填）：') ?? ''; } await api('POST', '/api/review', { id: r.dataset.id, result: r.dataset.rv, note }); toast(r.dataset.rv === 'passed' ? '已通过' : '已退回'); return refresh(); }
+  const r = e.target.closest('[data-rv]'); if (r) { let note = ''; if (r.dataset.rv === 'returned') { note = (await askText('退回原因（可不填）：')) ?? ''; } await api('POST', '/api/review', { id: r.dataset.id, result: r.dataset.rv, note }); toast(r.dataset.rv === 'passed' ? '已通过' : '已退回'); return refresh(); }
   const d = e.target.closest('[data-deljob]'); if (d && confirm('删除这条成片？')) { await api('DELETE', '/api/jobs?id=' + d.dataset.deljob); refresh(); }
 });
 
@@ -1186,7 +1198,7 @@ $('#vRows').addEventListener('click', async e => {
   try {
     if (b.dataset.vplay) { b.disabled = true; const r = await api('POST', '/api/voices/preview', { id: b.dataset.vplay, text: $('#vText').value }); if (r.note) toast(r.note); const a = $('#vAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); b.disabled = false; return; }
     if (b.dataset.vdef) { await api('POST', '/api/config', { voice: b.dataset.vdef }); toast('已设为默认音色'); }
-    if (b.dataset.vren) { const n = prompt('新的名字：', voiceById(b.dataset.vren)?.name || ''); if (!n) return; await api('POST', '/api/voices/update', { id: b.dataset.vren, name: n }); }
+    if (b.dataset.vren) { const n = await askText('新的名字：', voiceById(b.dataset.vren)?.name || ''); if (!n) return; await api('POST', '/api/voices/update', { id: b.dataset.vren, name: n }); }
     if (b.dataset.vdel) { if (!confirm('删除这个音色？用它配过音的成片不受影响。复刻的音色会同时从百炼删除。')) return; await api('DELETE', '/api/voices?id=' + encodeURIComponent(b.dataset.vdel)); toast('已删除'); }
     refresh();
   } catch (err) { toast(err.message, 5000); b.disabled = false; }
@@ -1324,7 +1336,7 @@ $('#pGrid').addEventListener('click', e => { const c = e.target.closest('[data-p
 $('#pDetail').addEventListener('change', async e => { const t = e.target.closest('[data-pvoice]'); if (!t) return; try { await api('POST', '/api/presenters/update', { id: t.dataset.pvoice, voice: t.value }); toast(t.value ? '已绑定默认音色：用这个形象出片时，配音默认用它' : '已取消绑定'); refresh(); } catch (err) { toast(err.message, 5000); } });
 $('#pDetail').addEventListener('click', async e => {
   const b = e.target.closest('[data-pren],[data-pdel]'); if (!b) return;
-  if (b.dataset.pren) { const n = prompt('新的名字：'); if (n) await api('POST', '/api/presenters/update', { id: b.dataset.pren, name: n }); }
+  if (b.dataset.pren) { const n = await askText('新的名字：', S.presenters.find(x => x.id === b.dataset.pren)?.name || ''); if (n) await api('POST', '/api/presenters/update', { id: b.dataset.pren, name: n }); }
   if (b.dataset.pdel) { if (!confirm('删除这个形象和它所有的底片？还在生成中的数字人视频会失败。')) return; await api('DELETE', '/api/presenters?id=' + b.dataset.pdel); PD.id = null; }
   refresh();
 });
@@ -1415,4 +1427,16 @@ $('#gList').addEventListener('click', async e => {
     if (b.hasAttribute('data-gotolib')) { cur = { cat: sc.cat || 'pending', sub: '' }; return go('assets'); }
     renderGen();
   } catch (err) { toast(err.message, 5000); b.disabled = false; }
+});
+
+// ---------- 桌面版：数据放在哪、怎么搬 ----------
+if (window.desktop?.info) desktop.info().then(i => {
+  const vt = document.getElementById('verTag'); if (vt) vt.textContent = `v${i.version.replace(/\.0$/, '')} · 桌面版`;
+  const p = document.createElement('div'); p.className = 'panel'; p.style.marginBottom = '16px';
+  p.innerHTML = `<h3>桌面版 · 数据存放位置</h3>
+    <p class="hint">素材、成片、数字人、产品资料和各个 Key 都在这个文件夹里。升级、重装软件不会丢；换电脑时把整个 data 文件夹拷到新电脑同样的位置（先关掉软件）。</p>
+    <div class="small" style="word-break:break-all;margin-bottom:8px">${esc(i.dataDir)}</div>
+    <div class="row"><button class="btn" data-dk="data">打开数据文件夹</button><button class="btn" data-dk="logs">打开日志文件夹</button><span class="small muted">版本 ${esc(i.version)} · 视频合成组件：${esc(i.ffmpeg || '未找到')}</span></div>`;
+  p.addEventListener('click', e => { const b = e.target.closest('[data-dk]'); if (b) desktop.openFolder(b.dataset.dk); });
+  $('#page-settings').prepend(p);
 });
