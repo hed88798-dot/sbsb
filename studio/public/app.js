@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -15,6 +15,9 @@ const segSecs = s => String(s.text).replace(/\s/g, '').length / 4.5 + 0.25;
 const NATURES = { kepu: ['科普', '讲养殖知识，建立信任'], yinliu: ['引流', '引导私信、留言'], daihuo: ['带货', '挂小黄车直接卖'] };
 const PAGES = {
   data: ['数据', ''],
+  plan: ['发布排期', ''],
+  topics: ['选题库', ''],
+  music: ['背景音乐', ''],
   gen: ['AI 生成素材', ''],
   voices: ['音色', ''],
   people: ['数字人', ''],
@@ -69,6 +72,9 @@ function go(p) {
   if (p === 'library') renderLibrary();
   if (p === 'data') renderData();
   if (p === 'gen') renderGen();
+  if (p === 'plan') { renderPlan(); try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch {} }
+  if (p === 'topics') renderTopics();
+  if (p === 'music') renderMusic();
   window.scrollTo(0, 0);
   $('#pageBack')?.classList.toggle('hide', p !== 'gen');
 }
@@ -93,6 +99,8 @@ function renderAll() {
   $('#keyChip').className = 'chip link ' + (c.hasKey ? 'ok' : 'warn');
   $('#keyChip span:last-child').textContent = '系统还没配置好，生成的都是示例'; $('#keyChip').classList.toggle('hide', !!c.hasKey);
   $('#nVideos').textContent = S.jobs.length || '';
+  $('#nTopics').textContent = (S.topics || []).filter(t => t.status !== 'done').length || '';
+  updateDue(); if ($('#page-plan.active')) renderPlan(); if ($('#page-topics.active')) renderTopics(); if ($('#page-music.active')) renderMusic();
   $('#nLib').textContent = S.libraryCount || '';
   $('#nAssets').textContent = S.materials.filter(m => m.status === 'ok').length || '';
   const prodOpts = S.products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
@@ -108,7 +116,7 @@ function renderAll() {
   $('#nPend').textContent = S.pendingData || '';
   renderVoices(); renderPeople(); renderAvatarNote();
   $('#accPlat').innerHTML = Object.entries(S.plats).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-  renderBatchCfg(); renderVideos(); renderProducts(); renderAccounts(); renderAssets(); renderSettings();
+  renderPackOpts(); renderBatchCfg(); renderVideos(); renderProducts(); renderAccounts(); renderAssets(); renderSettings();
 }
 
 /* =========================================================
@@ -418,7 +426,7 @@ $('#bResult').addEventListener('click', async e => {
     try {
       const p = S.products.find(x => x.id === BT.params.productId);
       const prefix = (p?.short || '科普') + '_' + new Date().toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '');
-      const r = await api('POST', '/api/render/batch', { productId: BT.params.productId, nature: BT.params.nature, titlePrefix: prefix, items: kept });
+      const r = await api('POST', '/api/render/batch', { pack: packOf('#bPack'), productId: BT.params.productId, nature: BT.params.nature, titlePrefix: prefix, items: kept });
       toast(`${r.count} 条已开始合成`); BT = { items: [], params: null, open: -1 }; renderBatchResult(); $('#bGap').classList.add('hide');
       await refresh(); go('videos');
     } catch (err) { toast(err.message, 5000); }
@@ -529,7 +537,7 @@ $('#sSaveLib').onclick = async () => { try { await api('POST', '/api/library', {
 let ckT; function scheduleCheck() { clearTimeout(ckT); ckT = setTimeout(runCheck, 350); }
 async function runCheck() {
   const text = SD.paragraphs.map(p => p.text).join('');
-  const r = await api('POST', '/api/check', { text, paragraphs: SD.paragraphs, productId: $('#sProduct').value, nature: sNature() });
+  const r = await api('POST', '/api/check', { text, paragraphs: SD.paragraphs, productId: $('#sProduct').value, nature: sNature(), account: $('#sAccount').value });
   SD.checks = r.items;
   const n = text.replace(/\s/g, '').length, sv = r.sim.v;
   $('#sChecks').innerHTML = `<li class="ok">全文 ${n} 字，配音约 ${Math.round(n / 4.5)} 秒</li>` +
@@ -567,14 +575,14 @@ $('#sRender').onclick = async () => {
   const reds = SD.checks.filter(c => c.level === 'red');
   if (reds.length && !$('#sRiskOk')?.checked) return toast('有高风险提醒，请先勾选确认，或回到第 1 步改文案');
   try {
-    const j = await api('POST', '/api/render', { title: $('#sTitle').value, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, avatarMode: segVal('sAvatar'), presenterId: $('#sPresenter').value, mode: CSg.mode, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
+    const j = await api('POST', '/api/render', { pack: packOf('#sPack'), title: $('#sTitle').value, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, avatarMode: segVal('sAvatar'), presenterId: $('#sPresenter').value, mode: CSg.mode, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
     SD.jobId = j.id; toast('已开始合成'); pollSingle();
   } catch (e) { toast(e.message, 5000); }
 };
 async function pollSingle() {
   const j = await api('GET', '/api/job?id=' + SD.jobId);
   if (!j) return;
-  $('#sPreview').innerHTML = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls playsinline style="width:100%;max-width:320px;aspect-ratio:9/16;background:#000;border-radius:8px"></video><div class="row" style="margin-top:8px"><a class="btn" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a><button class="btn" onclick="go('videos')">去成片页</button></div>`
+  $('#sPreview').innerHTML = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls playsinline style="width:100%;max-width:320px;aspect-ratio:9/16;background:#000;border-radius:8px"></video><div class="row" style="margin-top:8px"><a class="btn" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">封面</a>` : ''}<button class="btn" onclick="go('videos')">去成片页</button></div>`
     : j.status === 'failed' ? `<div class="err">${errHtml(j.error)}</div><button class="btn primary" style="margin-top:10px" data-retry="${j.id}">重新合成</button><div class="small muted" style="margin-top:4px">已经配好的句子、生成好的数字人片段会接着用，不重复花钱</div>` : `<div>${esc(j.step || '排队中')}</div><div class="pbar" style="width:100%;background:var(--pine-soft);margin-top:8px"><i style="width:${j.progress || 0}%"></i></div>`;
   if (j.status === 'queued' || j.status === 'running') setTimeout(pollSingle, 1500); else refresh();
 }
@@ -601,7 +609,7 @@ function renderVideos() {
     const rvTag = j.review === 'pending' ? '<span class="flag a">待审看</span>' : j.review === 'passed' ? '<span class="flag g">已审看</span>' : j.review === 'returned' ? '<span class="flag r">已退回</span>' : '';
     return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}${(j.notes || []).map(n => `<div class="small" style="color:var(--amber)">${esc(n)}</div>`).join('')}
       ${j.status === 'done' ? videoExtra(j) : ''}
-      <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a><button class="btn tiny" data-pub="${j.id}">${j.publish ? '改发布' : '登记发布'}</button><button class="btn tiny" data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
+      <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">封面</a>` : ''}<button class="btn tiny" data-pub="${j.id}">${j.publish ? '改发布' : '登记发布'}</button><button class="btn tiny" data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
   }).join('') : '<div class="empty" style="grid-column:1/-1">还没有成片。去「批量制作」或「制作视频」出第一条。</div>';
   if (S.jobs.some(j => ['queued', 'running', 'avatar'].includes(j.status)) && !VOPEN.id) { clearTimeout(renderVideos._t); renderVideos._t = setTimeout(async () => { const s = await api('GET', '/api/state'); S.jobs = s.jobs; renderVideos(); }, 1500); }
 }
@@ -904,6 +912,7 @@ function renderSettings() {
   $('#setLipEngine').innerHTML = Object.entries(c.lipEngines || {}).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''); $('#setLipEngine').value = c.lipEngine; $('#setPLip').value = c.prices.lipPerSec;
   $('#setWavespeed').value = ''; $('#setWavespeed').placeholder = c.wavespeedKey || '粘贴 Key（不用加 Bearer）';
   $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
+  $('#setCompany').value = c.companyName || ''; $('#setApproval').checked = c.showApproval !== false;
   $('#fbCount').textContent = S.feedbackCount ? `员工一共提了 ${S.feedbackCount} 条` : '还没有反馈';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
   const opts = sel => S.cats.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.name}</option>`).join('');
@@ -1528,3 +1537,148 @@ function openCatMgr() {
   });
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-catmgr]')) openCatMgr(); });
+
+
+// ---------- 成片包装 ----------
+function renderPackOpts() {
+  const ok = (S.music || []).filter(m => m.status !== 'off');
+  for (const id of ['#sPack', '#bPack']) {
+    const sel = $(`${id} [data-pk="music"]`); if (!sel) continue;
+    const keep = sel.value;
+    sel.innerHTML = `<option value="">不加背景音乐</option>${ok.length ? `<option value="auto">自动挑一首（每条尽量不一样）</option>` : ''}${ok.map(m => `<option value="${m.id}">${esc(m.name)}${m.mood ? ' · ' + esc(m.mood) : ''}</option>`).join('')}`;
+    sel.value = keep && [...sel.options].some(o => o.value === keep) ? keep : ok.length ? 'auto' : '';
+  }
+}
+const packOf = id => ({ music: $(`${id} [data-pk="music"]`).value, musicVolume: +$(`${id} [data-pk="vol"]`).value, flower: $(`${id} [data-pk="flower"]`).checked, cover: $(`${id} [data-pk="cover"]`).checked });
+
+
+// ---------- 发布排期 ----------
+const pad2 = n => String(n).padStart(2, '0');
+const toLocalInput = t => { const d = new Date(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const dayLabel = t => { const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0); const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400000); return diff === 0 ? '今天' : diff === 1 ? '明天' : diff === 2 ? '后天' : diff < 0 ? '已过期' : `${d.getMonth() + 1} 月 ${d.getDate()} 日（周${'日一二三四五六'[d.getDay()]}）`; };
+const dueJobs = () => S.jobs.filter(j => j.status === 'done' && j.schedule && !j.publish && j.schedule.at <= Date.now());
+const NOTIFIED = new Set();
+function updateDue() {
+  const due = dueJobs();
+  $('#nDue').textContent = due.length || '';
+  for (const j of due) {
+    if (NOTIFIED.has(j.id)) continue; NOTIFIED.add(j.id);
+    try { if (window.Notification && Notification.permission === 'granted') new Notification('到点该发视频了', { body: `${accName(j.schedule.account || j.account) || ''}：${j.schedule.title || j.title}` }); } catch {}
+  }
+}
+setInterval(updateDue, 60000);
+function planCard(j) {
+  const sc = j.schedule || {}, accSel = `<select data-pf="account">${S.accounts.map(a => `<option value="${a.id}" ${a.id === (sc.account || j.account) ? 'selected' : ''}>${esc(accName(a.id))}</option>`).join('')}</select>`;
+  const img = j.cover ? `/outputs/${encodeURIComponent(j.cover)}` : '';
+  const due = sc.at && sc.at <= Date.now();
+  return `<div class="plitem ${due ? 'due' : ''}" data-pl="${j.id}">
+    <a class="plcov" href="/outputs/${encodeURIComponent(j.output)}" target="_blank" style="${img ? `background-image:url('${img}')` : ''}">${img ? '' : '▶'}</a>
+    <div class="plbody">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><input type="datetime-local" data-pf="at" value="${sc.at ? toLocalInput(sc.at) : ''}">${accSel}${due ? '<span class="flag r">到点了，该发了</span>' : ''}<span class="small muted" style="margin-left:auto">${esc(j.title)}</span></div>
+      <input type="text" data-pf="title" placeholder="发布标题（点「AI 写标题话题」自动写）" value="${esc(sc.title || '')}">
+      <input type="text" data-pf="topics" placeholder="#话题1 #话题2" value="${esc(sc.topics || '')}">
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn tiny" data-pa="meta">AI 写标题话题</button><button class="btn tiny" data-pa="copy">复制标题和话题</button>
+        <a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载视频</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">下载封面</a>` : ''}
+        <button class="btn tiny primary" data-pa="done">我已经发了</button><button class="btn tiny" data-pa="clear">取消排期</button></div>
+    </div></div>`;
+}
+function renderPlan() {
+  if (!$('#plFrom').value) { const t = new Date(Date.now() + 86400000); $('#plFrom').value = `${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}`; }
+  const done = S.jobs.filter(j => j.status === 'done');
+  const due = dueJobs(), planned = done.filter(j => j.schedule && !j.publish && j.schedule.at > Date.now()).sort((a, b) => a.schedule.at - b.schedule.at);
+  const none = done.filter(j => !j.schedule && !j.publish), pubd = done.filter(j => j.publish && Date.now() - j.publish.at < 7 * 86400000);
+  $('#planDue').classList.toggle('hide', !due.length);
+  $('#planDue').textContent = due.length ? `有 ${due.length} 条到点该发了：下载视频和封面，复制标题话题，到平台发出去后点「我已经发了」。发布时在平台上勾选「内容由 AI 生成」。` : '';
+  const groups = {}; for (const j of planned) (groups[dayLabel(j.schedule.at)] = groups[dayLabel(j.schedule.at)] || []).push(j);
+  $('#planList').innerHTML =
+    (due.length ? `<h3 class="plh">到点该发的（${due.length}）</h3>${due.map(planCard).join('')}` : '') +
+    Object.entries(groups).map(([d, l]) => `<h3 class="plh">${d}（${l.length}）</h3>${l.map(planCard).join('')}`).join('') +
+    `<h3 class="plh">还没排期的成片（${none.length}）</h3>${none.length ? none.map(j => `<div class="plrow" data-pl="${j.id}"><span>${esc(j.title)}</span><span class="small muted">${esc(accName(j.account) || '没定账号')} · ${new Date(j.finishedAt || j.createdAt).toLocaleDateString('zh-CN')}</span><button class="btn tiny" data-pa="add">排期</button></div>`).join('') : '<div class="small muted">都排上了。</div>'}` +
+    (pubd.length ? `<h3 class="plh">最近 7 天已发布（${pubd.length}）</h3>${pubd.map(j => `<div class="plrow"><span>${esc(j.schedule?.title || j.title)}</span><span class="small muted">${esc(accName(j.publish.account || j.account))} · ${new Date(j.publish.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')}` : '');
+  if (!planned.length && !due.length && !none.length && !pubd.length) $('#planList').innerHTML = '<div class="empty">还没有合成好的成片。做好视频后在这里排哪天、哪个账号发。</div>';
+}
+async function saveSched(card) {
+  const v = k => card.querySelector(`[data-pf="${k}"]`)?.value;
+  if (!v('at')) return;
+  await api('POST', '/api/schedule', { id: card.dataset.pl, at: new Date(v('at')).getTime(), account: v('account'), title: v('title'), topics: v('topics') });
+}
+$('#planList').addEventListener('change', async e => { const card = e.target.closest('.plitem'); if (!card || !e.target.dataset.pf) return; try { await saveSched(card); if (['at', 'account'].includes(e.target.dataset.pf)) refresh(); } catch (err) { toast(err.message); } });
+$('#planList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pa]'); if (!b) return; const card = b.closest('[data-pl]'), id = card.dataset.pl, j = S.jobs.find(x => x.id === id);
+  try {
+    if (b.dataset.pa === 'add') { const t = new Date(Date.now() + 86400000); t.setHours(12, 0, 0, 0); await api('POST', '/api/schedule', { id, at: t.getTime(), account: j.account || S.accounts[0]?.id }); return refresh(); }
+    if (b.dataset.pa === 'meta') { b.disabled = true; b.textContent = '正在写…'; const r = await api('POST', '/api/publish/meta', { id }); card.querySelector('[data-pf="title"]').value = r.title; card.querySelector('[data-pf="topics"]').value = r.topics; b.disabled = false; b.textContent = 'AI 写标题话题'; return; }
+    if (b.dataset.pa === 'copy') { const t = `${card.querySelector('[data-pf="title"]').value}\n${card.querySelector('[data-pf="topics"]').value}`.trim(); if (!t) return toast('标题和话题还是空的'); await saveSched(card); try { await navigator.clipboard.writeText(t); toast('已复制，到平台粘贴就行'); } catch { toast('复制没成功，可以手动选中复制'); } return; }
+    if (b.dataset.pa === 'done') { await saveSched(card); await api('POST', '/api/publish', { id, account: card.querySelector('[data-pf="account"]').value }); toast('已登记发布，过两三天记得回来填数据'); return refresh(); }
+    if (b.dataset.pa === 'clear') { await api('POST', '/api/schedule', { id, clear: true }); return refresh(); }
+  } catch (err) { toast(err.message, 4000); b.disabled = false; }
+});
+$('#plAuto').onclick = async () => {
+  const ids = S.jobs.filter(j => j.status === 'done' && !j.schedule && !j.publish).map(j => j.id);
+  if (!ids.length) return toast('没有还没排期的成片');
+  const times = $('#plTimes').value.split(/[,，\s]+/).filter(Boolean);
+  try { const r = await api('POST', '/api/schedule/auto', { ids, times, perDay: +$('#plPer').value, from: $('#plFrom').value }); $('#plAutoMsg').textContent = `排好了 ${r.n} 条`; refresh(); } catch (err) { toast(err.message, 4000); }
+};
+
+// ---------- 选题库 ----------
+const NAT_NAME = { kepu: '科普', yinliu: '引流', daihuo: '带货' };
+function renderTopics() {
+  const ps = $('#tpProd').value; $('#tpProd').innerHTML = '<option value="">不限产品</option>' + S.products.map(p => `<option value="${p.id}">${esc(p.short || p.name)}</option>`).join(''); $('#tpProd').value = ps;
+  const f = segVal('tpFilter'), list = (S.topics || []).filter(t => f === 'all' || (f === 'done' ? t.status === 'done' : t.status !== 'done'));
+  $('#tpList').innerHTML = list.map(t => `<div class="tprow" data-tp="${t.id}"><div><b>${esc(t.title)}</b>${t.angle ? `<div class="small muted">${esc(t.angle)}</div>` : ''}
+      <div class="row" style="gap:6px;margin-top:4px"><span class="flag n">${NAT_NAME[t.nature] || ''}</span>${t.animal ? `<span class="flag n">${esc(t.animal)}</span>` : ''}${t.refText ? '<span class="flag n">有参考文案</span>' : ''}<span class="small muted">${esc(t.source || '')}${t.used ? ` · 做过 ${t.used} 次` : ''}</span></div></div>
+    <div class="row" style="gap:6px"><button class="btn tiny primary" data-ta="use">用它做视频</button><button class="btn tiny" data-ta="toggle">${t.status === 'done' ? '放回待做' : '标记做过'}</button><button class="btn tiny" data-ta="del">删除</button></div></div>`).join('') || `<div class="empty">${f === 'done' ? '还没有做过的选题。' : '选题库是空的。左边记一个，或者让 AI 帮你想几个。'}</div>`;
+}
+$('#tpFilter').addEventListener('segchange', renderTopics);
+$('#tpAdd').onclick = async () => {
+  try { await api('POST', '/api/topics', { title: $('#tpTitle').value, angle: $('#tpAngle').value, nature: segVal('tpNature'), animal: $('#tpAnimal').value, refText: $('#tpRef').value, source: $('#tpRef').value.trim() ? '爆款参考' : '自己想的' });
+    ['#tpTitle', '#tpAngle', '#tpRef'].forEach(x => $(x).value = ''); toast('已存进选题库'); refresh(); } catch (err) { toast(err.message); }
+};
+let TP_SUG = [];
+$('#tpSuggest').onclick = async () => {
+  const b = $('#tpSuggest'); b.disabled = true; b.textContent = 'AI 正在想…';
+  try { const r = await api('POST', '/api/topics/suggest', { productId: $('#tpProd').value, hint: $('#tpHint').value }); TP_SUG = r.list;
+    $('#tpSug').innerHTML = TP_SUG.map((t, i) => `<div class="tprow small"><div><b>${esc(t.title)}</b><div class="muted">${esc(t.angle)} · ${NAT_NAME[t.nature]}${t.animal ? ' · ' + esc(t.animal) : ''}</div></div><button class="btn tiny" data-sug="${i}">收进选题库</button></div>`).join('');
+  } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = '再想 10 个'; }
+};
+$('#tpSug').addEventListener('click', async e => { const b = e.target.closest('[data-sug]'); if (!b) return; const t = TP_SUG[+b.dataset.sug]; try { await api('POST', '/api/topics', { ...t, productId: $('#tpProd').value, source: 'AI 想的' }); b.disabled = true; b.textContent = '已收进'; refresh(); } catch (err) { toast(err.message); } });
+$('#tpList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ta]'); if (!b) return; const t = (S.topics || []).find(x => x.id === b.closest('[data-tp]').dataset.tp); if (!t) return;
+  try {
+    if (b.dataset.ta === 'del') { if (!confirm('删除这个选题？')) return; await api('DELETE', '/api/topics?id=' + t.id); return refresh(); }
+    if (b.dataset.ta === 'toggle') { await api('POST', '/api/topics/status', { id: t.id, status: t.status === 'done' ? 'todo' : 'done' }); return refresh(); }
+    if (b.dataset.ta === 'use') {
+      await api('POST', '/api/topics/status', { id: t.id, used: true });
+      $$('#sNature button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === t.nature));
+      if (t.productId) $('#sProduct').value = t.productId;
+      if (t.refText) Object.assign(CSg, { mode: 'ref', refText: t.refText, skeleton: null });
+      else Object.assign(CSg, { mode: 'ai', emphasis: `这条讲的选题：${t.title}${t.angle ? '。讲法：' + t.angle : ''}${t.animal ? '。动物：' + t.animal : ''}` });
+      go('studio'); renderCopy($('#sCopy'), CSg, true); toast(t.refText ? '已把参考文案放进去了，先点「拆解骨架」' : '已把选题写进「这次要强调的」，选好账号后点「写 3 版文案」', 4500);
+    }
+  } catch (err) { toast(err.message); }
+});
+
+// ---------- 背景音乐 ----------
+function renderMusic() {
+  $('#muRows').innerHTML = (S.music || []).map(m => `<tr data-mu="${m.id}" class="${m.status === 'off' ? 'muted' : ''}"><td><b>${esc(m.name)}</b>${m.status === 'off' ? ' <span class="flag n">停用</span>' : ''}</td><td>${esc(m.mood || '')}</td><td>${Math.floor(m.duration / 60)}:${pad2(m.duration % 60)}</td>
+    <td><audio controls preload="none" src="/music/${encodeURIComponent(m.file)}" style="height:30px"></audio></td>
+    <td class="nw"><button class="btn tiny" data-ma="ren">改名</button> <button class="btn tiny" data-ma="mood">改风格</button> <button class="btn tiny" data-ma="off">${m.status === 'off' ? '启用' : '停用'}</button> <button class="btn tiny" data-ma="del">删除</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">还没有音乐。点右上角「上传音乐」，一次可以选多首。</td></tr>';
+}
+$('#muUp').onclick = () => $('#muFile').click();
+$('#muFile').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; let ok = 0; const errs = [];
+  for (const [i, f] of files.entries()) { toast(`上传中 ${i + 1}/${files.length}…`, 60000); try { const r = await fetch('/api/music?' + new URLSearchParams({ name: f.name, mood: $('#muMood').value }), { method: 'PUT', body: f }); const j = await r.json(); if (!r.ok) throw new Error(j.error); ok++; } catch (err) { errs.push(`${f.name}：${err.message}`); } }
+  toast(`传好 ${ok} 首${errs.length ? '；' + errs.join('；') : ''}`, errs.length ? 6000 : 2500); refresh();
+};
+$('#muRows').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ma]'); if (!b) return; const m = (S.music || []).find(x => x.id === b.closest('[data-mu]').dataset.mu);
+  try {
+    if (b.dataset.ma === 'ren') { const n = await askText('新的名字：', m.name); if (n) await api('POST', '/api/music/update', { id: m.id, name: n }); }
+    if (b.dataset.ma === 'mood') { const n = await askText('什么风格？（如：轻快、温暖、激昂）', m.mood || ''); if (n !== null) await api('POST', '/api/music/update', { id: m.id, mood: n }); }
+    if (b.dataset.ma === 'off') await api('POST', '/api/music/update', { id: m.id, status: m.status === 'off' ? 'ok' : 'off' });
+    if (b.dataset.ma === 'del') { if (!confirm('删除这首音乐？')) return; await api('DELETE', '/api/music?id=' + m.id); }
+    refresh();
+  } catch (err) { toast(err.message); }
+});
+
+$('#setPackSave').onclick = async () => { try { await api('POST', '/api/config', { companyName: $('#setCompany').value, showApproval: $('#setApproval').checked }); toast('已保存'); refresh(); } catch (err) { toast(err.message); } };

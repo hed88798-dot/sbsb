@@ -58,6 +58,7 @@ export function usageFrom(jobs) {
       const e = u[k] = u[k] || { total: 0, byAccount: {} };
       e.total++;
       if (j.account && days < COOL_DAYS) e.byAccount[j.account] = Math.min(e.byAccount[j.account] ?? 99, days);
+      if (j.account) e.recent = Math.min(e.recent ?? 99, days); // 任何账号最近一次用它是几天前（跨账号去重用）
     }
   }
   return u;
@@ -87,6 +88,8 @@ export function scoreOne(m, seg, w, { usage = {}, account, inVideo = {}, prev = 
   const st = pickStart(m, est, usage, account, salt);
   const e = usage[`${m.id}@${Math.floor(st / SHOT_BUCKET)}`] || { total: 0, byAccount: {} };
   const cooling = !!account && e.byAccount[account] !== undefined;
+  // 跨账号：别的账号 3 天内刚用过同一段画面，也尽量避开（平台会把几个号的雷同视频一起压）
+  const crossRecent = !!account && !cooling && (e.recent ?? 99) < 3;
   const look = seg.text + (seg.visual || '') + (seg.keywords || []).join(' ');
   const tagHits = (m.tags || []).filter(t => t && look.includes(t)).length;
   const doc = (m.name || '') + (m.desc || '') + (m.useNote || '');
@@ -95,7 +98,7 @@ export function scoreOne(m, seg, w, { usage = {}, account, inVideo = {}, prev = 
   const blocked = (m.risks || []).some(r => BLOCK_RISKS.includes(r));
   const score = catScore + (w.subs.includes(m.sub) ? 12 : 0) + ((m.uses || []).includes(roleName(w.rk)) ? 10 : 0) + Math.min(tagHits, 4) * 8 + Math.min(kwHits, 4) * 4
     + (seg.needProduct && !prod ? -40 : 0) + (seg.shotSize && m.shotSize === seg.shotSize ? 3 : 0) + (m.quality === '好' ? 2 : m.quality === '凑合' ? -6 : 0) - (blocked ? 60 : 0)
-    - (prod ? 0 : e.total * 2) - (cooling ? 25 : 0) - (m.id === prev ? 100 : 0) - (prod ? 0 : (inVideo[m.id] || 0) * 18) + (m.orient === 'h' ? -2 : 0)
+    - (prod ? 0 : e.total * 2) - (cooling ? 25 : 0) - (crossRecent ? 15 : 0) - (m.id === prev ? 100 : 0) - (prod ? 0 : (inVideo[m.id] || 0) * 18) + (m.orient === 'h' ? -2 : 0)
     + ((salt * 7 + m.id.charCodeAt(m.id.length - 1)) % 5) * 0.1;
   return { m, st, score, catScore, cooling, blocked, again: (inVideo[m.id] || 0) > 0 && !prod };
 }

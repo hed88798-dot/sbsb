@@ -12,20 +12,23 @@
   <aside class="rail">
     <div class="brand">
       <img class="brand-logo" src="/logo-mark.png" alt="">
-      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.1</span></small></div>
+      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.2</span></small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group">制作</div>
       <button data-page="studio">制作视频</button>
       <button data-page="batch" aria-current="page">批量制作</button>
+      <button data-page="topics">选题库 <span class="count" id="nTopics"></span></button>
       <div class="nav-group">成片</div>
       <button data-page="videos">成片管理 <span class="count" id="nVideos"></span></button>
+      <button data-page="plan">发布排期 <span class="count due" id="nDue"></span></button>
       <button data-page="data">数据 <span class="count" id="nPend"></span></button>
       <div class="nav-group">资料库</div>
       <button data-page="products">产品库</button>
       <button data-page="assets">素材库 <span class="count" id="nAssets"></span></button>
       <button data-page="people">数字人</button>
       <button data-page="voices">音色</button>
+      <button data-page="music">背景音乐</button>
       <button data-page="library">文案库 <span class="count" id="nLib"></span></button>
       <div class="nav-group">系统</div>
       <button data-page="accounts">发布账号</button>
@@ -62,6 +65,13 @@
           <div class="q">配音音色（选几个就轮换着用）</div>
           <div class="learn" id="bVoices" style="margin:0"></div>
         </div>
+        <div class="wide2"><div class="packbox" id="bPack"><div class="q" style="margin-top:0">成片包装（背景音乐选「自动挑」时每条换一首）</div>
+            <div class="grid2f" style="gap:10px">
+              <label class="field" style="margin:0"><span>背景音乐</span><select data-pk="music"></select></label>
+              <label class="field" style="margin:0"><span>音乐音量</span><select data-pk="vol"><option value="0.07">小（几乎听不到）</option><option value="0.12" selected>中</option><option value="0.2">大</option></select></label>
+            </div>
+            <label class="row small" style="margin-top:8px"><input type="checkbox" data-pk="flower" checked style="width:auto">字幕关键词花字（产品名、用量数字、常见养殖词变黄放大）</label>
+            <label class="row small"><input type="checkbox" data-pk="cover" checked style="width:auto">自动出一张封面图（标题大字，发布时上传当封面）</label></div></div>
       </div>
       <div id="bPref" style="margin-top:16px"></div>
       <div class="step-foot"><span class="small muted" id="bEst"></span><button class="btn primary" id="bGen">生成这一批</button></div>
@@ -120,7 +130,14 @@
         <div class="two">
           <div class="panel"><h3>出片前确认</h3><div id="sSummary"></div>
             <label class="field" style="margin-top:12px"><span>视频名称</span><input type="text" id="sTitle"></label>
-            <button class="btn primary" id="sRender">合成视频</button></div>
+            <div class="packbox" id="sPack"><div class="q" style="margin-top:0">成片包装</div>
+            <div class="grid2f" style="gap:10px">
+              <label class="field" style="margin:0"><span>背景音乐</span><select data-pk="music"></select></label>
+              <label class="field" style="margin:0"><span>音乐音量</span><select data-pk="vol"><option value="0.07">小（几乎听不到）</option><option value="0.12" selected>中</option><option value="0.2">大</option></select></label>
+            </div>
+            <label class="row small" style="margin-top:8px"><input type="checkbox" data-pk="flower" checked style="width:auto">字幕关键词花字（产品名、用量数字、常见养殖词变黄放大）</label>
+            <label class="row small"><input type="checkbox" data-pk="cover" checked style="width:auto">自动出一张封面图（标题大字，发布时上传当封面）</label></div>
+            <button class="btn primary" id="sRender" style="margin-top:12px">合成视频</button></div>
           <div class="panel"><h3>预览</h3><div id="sPreview" class="small muted">合成后在这里播放。</div></div>
         </div>
         <div class="step-foot"><button class="btn" data-back="3">上一步</button><button class="btn" id="sNew">再做一条</button></div>
@@ -213,6 +230,47 @@
       </div>
     </section>
 
+    <!-- ============ 发布排期 ============ -->
+    <section class="page" id="page-plan">
+      <div class="banner hide" id="planDue" style="margin-bottom:14px"></div>
+      <div class="panel" style="margin-bottom:16px"><h3>一键排期</h3>
+        <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+          <label class="field" style="margin:0"><span>从哪天开始</span><input type="date" id="plFrom"></label>
+          <label class="field" style="margin:0"><span>发布时间点</span><input type="text" id="plTimes" value="12:00, 18:30" style="width:160px"></label>
+          <label class="field" style="margin:0"><span>每个账号每天</span><select id="plPer"><option value="1">1 条</option><option value="2" selected>2 条</option><option value="3">3 条</option></select></label>
+          <button class="btn primary" id="plAuto">把没排期的成片排上</button><span class="small muted" id="plAutoMsg"></span>
+        </div></div>
+      <div id="planList"></div>
+    </section>
+
+    <!-- ============ 选题库 ============ -->
+    <section class="page" id="page-topics">
+      <div class="two" style="margin-bottom:16px">
+        <div class="panel"><h3>记一个选题</h3>
+          <label class="field"><span>选题</span><input type="text" id="tpTitle" placeholder="例如：冬天猪舍通风和保温怎么兼顾"></label>
+          <label class="field"><span>怎么讲（可不填）</span><input type="text" id="tpAngle" placeholder="例如：先说常见错误做法，再讲正确的"></label>
+          <div class="grid2f" style="gap:10px"><div><div class="q">适合做成</div><div class="seg-group" id="tpNature"><button data-v="kepu" aria-pressed="true">科普</button><button data-v="yinliu">引流</button><button data-v="daihuo">带货</button></div></div>
+            <label class="field" style="margin:0"><span>动物</span><select id="tpAnimal"><option value="">不限</option><option>鸡</option><option>鸭</option><option>猪</option><option>牛</option><option>羊</option></select></label></div>
+          <label class="field" style="margin-top:10px"><span>参考的爆款文案（可不填，填了就按它仿写）</span><textarea class="plain" rows="3" id="tpRef"></textarea></label>
+          <button class="btn primary" id="tpAdd">存进选题库</button></div>
+        <div class="panel"><h3>AI 帮我想选题</h3>
+          <label class="field"><span>围绕哪个产品</span><select id="tpProd"></select></label>
+          <label class="field"><span>想往哪个方向（可不填）</span><input type="text" id="tpHint" placeholder="例如：母猪产后、羔羊腹泻、夏季热应激"></label>
+          <button class="btn" id="tpSuggest">想 10 个选题</button>
+          <div id="tpSug" style="margin-top:12px"></div></div>
+      </div>
+      <div class="panel"><div class="spread"><h3>选题库</h3><div class="seg-group" id="tpFilter"><button data-v="todo" aria-pressed="true">待做</button><button data-v="done">做过的</button><button data-v="all">全部</button></div></div>
+        <div id="tpList" style="margin-top:12px"></div></div>
+    </section>
+
+    <!-- ============ 背景音乐 ============ -->
+    <section class="page" id="page-music">
+      <div class="panel" style="margin-bottom:16px"><div class="spread"><div><h3 style="margin:0">背景音乐库</h3><div class="small muted" style="margin-top:4px">只放公司买过版权或免版权的音乐。出片时音乐会自动压低在配音下面，结尾淡出。</div></div>
+        <div class="row"><input type="text" id="muMood" placeholder="风格（可不填，如：轻快）" style="width:180px"><button class="btn primary" id="muUp">上传音乐</button></div></div>
+        <input type="file" id="muFile" accept="audio/*" multiple class="hide"></div>
+      <div class="panel"><table class="plain"><thead><tr><th>名字</th><th>风格</th><th>时长</th><th>试听</th><th></th></tr></thead><tbody id="muRows"></tbody></table></div>
+    </section>
+
     <!-- ============ 文案库 ============ -->
     <section class="page" id="page-library">
       <div class="row" style="margin-bottom:14px"><input type="text" id="libSearch" placeholder="搜文案内容" style="max-width:280px"><span class="small muted" id="libCount"></span></div>
@@ -293,6 +351,11 @@
     <!-- ============ 设置 ============ -->
     <section class="page" id="page-settings">
       <div class="panel" style="margin-bottom:16px"><div class="spread"><div><h3 style="margin:0">试用反馈</h3><div class="small muted" id="fbCount"></div></div><a class="btn" href="/api/feedback/export" download="试用反馈.txt">下载全部反馈</a></div></div>
+      <div class="panel" style="margin-bottom:16px"><h3>成片</h3>
+        <label class="field" style="max-width:360px"><span>公司名称（写进视频文件信息里，不显示在画面上）</span><input type="text" id="setCompany"></label>
+        <label class="row small"><input type="checkbox" id="setApproval" style="width:auto">带货视频角落显示产品批准文号</label>
+        <p class="hint" style="margin-top:8px">成片画面上不加水印和「AI 生成」角标。按规定，视频文件里会写一个看不见的「AI 生成合成」标记；发布时请在平台上勾选「内容由 AI 生成」的声明。</p>
+        <button class="btn" id="setPackSave">保存</button></div>
       <div class="panel" style="margin-bottom:16px"><h3>阿里云百炼</h3><p class="hint">Key 只保存在这台电脑的 data 文件夹里。</p>
         <div class="grid2f">
           <label class="field" style="margin:0"><span>API Key（北京地域）</span><input type="password" id="setKey" autocomplete="off"></label>
