@@ -24,8 +24,8 @@ const savePrefs = p => fs.writeFileSync(PREFS, JSON.stringify({ ...prefs(), ...p
 // ---------- 找 FFmpeg ----------
 function ffDirs() {
   const dirs = [];
+  dirs.push(path.join(process.resourcesPath || '', 'ffmpeg')); // 安装包自带的（Gyan 7.1 essentials，校验值和 winget 官方清单一致）
   const saved = prefs().ffmpegDir; if (saved) dirs.push(saved);
-  dirs.push(path.join(process.resourcesPath || '', 'ffmpeg'));
   const la = process.env.LOCALAPPDATA;
   if (la) {
     dirs.push(path.join(la, 'Microsoft', 'WinGet', 'Links'));

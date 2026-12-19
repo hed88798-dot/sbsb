@@ -1,7 +1,7 @@
 {
   "name": "chengpian-studio",
   "productName": "企业成片工作台",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "兽药企业短视频成片工作台（桌面版）",
   "author": "企业成片工作台",
   "main": "main.cjs",
