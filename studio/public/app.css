@@ -173,3 +173,16 @@
 .askbox { background: var(--card, #fff); padding: 18px 20px; border-radius: 10px; width: min(420px, 90vw); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .askbox label { display: block; font-weight: 600; margin-bottom: 8px; }
 .askbox input { width: 100%; }
+
+/* v3.1 正式版界面：分组菜单、员工页面不显示说明小字（系统设置除外，class="keep" 的保留） */
+.nav-group { font-size: 12px; color: var(--muted, #8a8f8b); padding: 14px 12px 4px; letter-spacing: .5px; }
+.nav-group:first-child { padding-top: 4px; }
+.topbar .sub:empty { display: none; }
+.page:not(#page-settings) .hint:not(.keep) { display: none; }
+.page:not(#page-settings) .tip-note { display: none; }
+.errdetail { margin-top: 4px; font-size: 12px; color: var(--muted, #888); word-break: break-all; }
+.errdetail summary { cursor: pointer; }
+.fbbtn { margin: auto 8px 4px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line, #ddd); background: var(--card, #fff); font: inherit; font-size: 13px; cursor: pointer; color: var(--ink, #333); }
+.fbbtn:hover { border-color: var(--ink, #333); }
+.askbox textarea { font: inherit; padding: 8px; border-radius: 6px; border: 1px solid var(--line, #ddd); box-sizing: border-box; }
+.page:not(#page-settings) .q > small { display: none; }

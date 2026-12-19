@@ -12,30 +12,31 @@
   <aside class="rail">
     <div class="brand">
       <div class="seal-mark" aria-hidden="true">成<br>片</div>
-      <div><b>企业成片工作台</b><small id="verTag">v3.0 · 本机运行</small></div>
+      <div><b>企业成片工作台</b><small id="verTag">v3.1</small></div>
     </div>
     <nav class="nav" aria-label="主导航">
-      <button data-page="batch" aria-current="page">批量生产</button>
-      <button data-page="studio">单条精做</button>
-      <button data-page="videos">成片 <span class="count" id="nVideos"></span></button>
-      <button data-page="data">数据复盘 <span class="count" id="nPend"></span></button>
-      <button data-page="library">文案库 <span class="count" id="nLib"></span></button>
-      <div class="nav-sep"></div>
-      <button data-page="products">产品与事实</button>
+      <div class="nav-group">制作</div>
+      <button data-page="studio">制作视频</button>
+      <button data-page="batch" aria-current="page">批量制作</button>
+      <div class="nav-group">成片</div>
+      <button data-page="videos">成片管理 <span class="count" id="nVideos"></span></button>
+      <button data-page="data">数据 <span class="count" id="nPend"></span></button>
+      <div class="nav-group">资料库</div>
+      <button data-page="products">产品库</button>
       <button data-page="assets">素材库 <span class="count" id="nAssets"></span></button>
-      <button data-page="gen">AI 生成素材</button>
-      <button data-page="voices">音色库</button>
-      <button data-page="people">数字人资产库</button>
+      <button data-page="people">数字人</button>
+      <button data-page="voices">音色</button>
+      <button data-page="library">文案库 <span class="count" id="nLib"></span></button>
+      <div class="nav-group">系统</div>
       <button data-page="accounts">发布账号</button>
-      <div class="nav-sep"></div>
-      <button data-page="settings">设置</button>
+      <button data-page="settings">系统设置</button>
     </nav>
-    <div class="rail-foot"><b>发布</b>出片后由运营在各平台手动发布，在「成片」里登记一下，数据回来就能对上。</div>
+    <button class="fbbtn" id="fbBtn" title="遇到问题或有建议，点这里告诉我们">意见反馈</button>
   </aside>
 
   <main>
     <header class="topbar">
-      <div><h1 id="pageTitle"></h1><div class="sub" id="pageSub"></div></div>
+      <div><button class="btn tiny hide" id="pageBack" data-goto="assets" style="margin-bottom:6px">← 返回素材库</button><h1 id="pageTitle"></h1><div class="sub" id="pageSub"></div></div>
       <div class="top-right"><span class="chip link" id="keyChip" data-goto="settings"><span class="dot"></span><span></span></span></div>
     </header>
 
@@ -64,7 +65,6 @@
           <div class="seg-group" id="bAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button><button data-v="rotate">三种轮换（做对比）</button></div>
           <div id="bPresenterWrap" class="hide" style="margin-top:10px"><label class="field" style="margin:0"><span>数字人形象（用数字人的那几条，配音自动换成这个形象的默认音色）</span><select id="bPresenter"></select></label></div>
         </div>
-        <div class="wide2"><div class="q">文案从哪来</div><div class="small muted">在下面选。企业自己的文案贴几篇就出几条；仿写和 AI 写按左边选的条数出。</div></div>
       </div>
       <div id="bPref" style="margin-top:16px"></div>
       <div id="bCopy" style="margin-top:16px"></div>
@@ -167,7 +167,7 @@
           <div class="row"><button class="btn primary" id="cRec">开始录音</button><button class="btn" id="cUpload">上传录音文件</button><span class="small muted" id="cMsg"></span></div>
           <input type="file" id="cFile" accept="audio/*,video/*" class="hide">
         </div>
-        <div class="panel"><h3>添加其它系统音色</h3>
+        <div class="panel" id="addSysVoice"><h3>添加其它系统音色</h3>
           <p class="hint">百炼还有很多系统音色（比如 qwen-audio、CosyVoice 系列）。在百炼控制台的音色列表里找到模型名和音色名，填在这里就能用。</p>
           <label class="field"><span>模型</span><input type="text" id="aModel" placeholder="例如：qwen-audio-3.1-tts-flash"></label>
           <label class="field"><span>音色名</span><input type="text" id="aVoice" placeholder="例如：longanhuan_v3.1"></label>
@@ -195,7 +195,7 @@
             <label class="field" style="margin:0"><span>一次生成几段（挑好的留）</span><select id="gcCount"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
             <label class="field" style="margin:0"><span>补充要求（可不填）</span><input type="text" id="gcExtra" placeholder="例如：穿深蓝色工作服，身后有料线"></label>
           </div>
-          <p class="hint" id="gcHint" style="margin-top:10px">用这个形象的照片当参考，MiniMax H3 生成一段人对着镜头、准备说话的视频。生成好后进「待审核」，你看过觉得像本人、产品没走样，再点通过。</p>
+          <p class="hint keep" id="gcHint" style="margin-top:10px">用这个形象的照片当参考，MiniMax H3 生成一段人对着镜头、准备说话的视频。生成好后进「待审核」，你看过觉得像本人、产品没走样，再点通过。</p>
           <div class="row"><button class="btn primary" id="gcGo">开始生成</button><button class="btn" id="gcCancel">收起</button><span class="small muted" id="gcCost"></span></div>
         </div>
         <div class="seg-group" id="pdFilter" style="margin:14px 0 10px"><button data-v="ok" aria-pressed="true">能用的</button><button data-v="review">待审核</button><button data-v="gen">生成中 / 失败</button><button data-v="off">停用的</button></div>
@@ -210,12 +210,10 @@
           <button class="btn primary" id="prUpload">选择照片</button><span class="small muted" id="prMsg"></span>
           <input type="file" id="prFile" accept="image/*" class="hide">
         </div>
-        <div class="panel"><h3>怎么出片</h3><ul class="small" style="padding-left:18px;margin:0;line-height:1.9">
-          <li><b>有能用的底片</b>：出片时从底片里挑一段（讲产品、用法时优先挑手拿产品的），只把嘴型改成配音的内容。快、便宜，同一个人能出现在不同地方。</li>
-          <li><b>还没有底片</b>：用照片让 MiniMax H3 现生成，每段最长 14 秒、要几分钟。</li>
-          <li>底片要求：人正对镜头、脸清楚、嘴巴不被挡住、镜头不晃，10–30 秒最好。真人实拍的底片要本人授权。</li>
-          <li>数字人可以讲养殖知识、介绍产品，不能以兽医、专家、技术员身份推荐或证明效果，不要穿白大褂。成片会带「AI 生成」标识。</li>
-          <li>同样的底片说同样的话，生成过一次就复用，不重复收费。</li></ul></div>
+        <div class="panel"><h3>注意事项</h3><ul class="small" style="padding-left:18px;margin:0;line-height:1.9">
+          <li>底片要人正对镜头、脸清楚、嘴不被挡住、镜头不晃，10–30 秒最好。</li>
+          <li>真人实拍的形象和底片，必须有本人的书面授权。</li>
+          <li>数字人可以讲养殖知识、介绍产品，不能以兽医、专家身份推荐或证明效果，不要穿白大褂。</li></ul></div>
       </div>
     </section>
 
@@ -235,7 +233,7 @@
 
     <!-- ============ 素材库 ============ -->
     <section class="page" id="page-assets">
-      <div class="libtype"><div class="seg-group" id="libType"><button data-v="video" aria-pressed="true">视频素材</button><button data-v="image">图片</button></div><span class="small muted" id="libTypeHint">视频素材用来混剪出片。</span></div>
+      <div class="libtype"><div class="seg-group" id="libType"><button data-v="video" aria-pressed="true">视频素材</button><button data-v="image">图片</button></div><span class="small muted" id="libTypeHint"></span><button class="btn" data-goto="gen" style="margin-left:auto">AI 生成素材</button></div>
       <div class="kpis" id="aKpis" style="margin-top:0"></div>
       <div class="lib">
         <div class="tree" id="tree"></div>
@@ -268,7 +266,7 @@
             <label class="field hide" style="margin:0" id="gProdWrap"><span>哪个产品</span><select id="gProd"></select></label>
           </div>
           <div class="row" style="margin-top:12px"><button class="btn" id="gPolish">AI 润色提示词</button><span class="small muted" id="gPolishMsg"></span></div>
-          <label class="field" style="margin-top:12px"><span>提示词（会发给视频模型，可以直接改；不润色就用上面的描述）</span><textarea class="plain" id="gPrompt" rows="5"></textarea></label>
+          <label class="field" style="margin-top:12px"><span>提示词（可以直接改）</span><textarea class="plain" id="gPrompt" rows="5"></textarea></label>
           <div class="q" style="margin-top:6px">怎么生成</div>
           <div class="seg-group" id="gMode"><button data-v="t2v" aria-pressed="true">直接生成视频（推荐）</button><button data-v="i2v">用真实图片当首帧</button><button data-v="frame">AI 画首帧（兜底）</button></div>
           <div class="small muted" id="gModeHint" style="margin-top:6px"></div>
@@ -298,6 +296,7 @@
 
     <!-- ============ 设置 ============ -->
     <section class="page" id="page-settings">
+      <div class="panel" style="margin-bottom:16px"><div class="spread"><div><h3 style="margin:0">试用反馈</h3><div class="small muted" id="fbCount"></div></div><a class="btn" href="/api/feedback/export" download="试用反馈.txt">下载全部反馈</a></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>阿里云百炼</h3><p class="hint">Key 只保存在这台电脑的 data 文件夹里。</p>
         <div class="grid2f">
           <label class="field" style="margin:0"><span>API Key（北京地域）</span><input type="password" id="setKey" autocomplete="off"></label>

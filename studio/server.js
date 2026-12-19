@@ -3,7 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
+import { ROOT, DATA, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
 import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
 import { renderJob, probeMaterial, grabFrames, subsFilter } from './lib/render.js';
@@ -20,7 +20,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
 
-export const VERSION = '3.0.1';
+export const VERSION = '3.1.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -432,7 +432,7 @@ function gaps() {
 
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ version: VERSION, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, clips: clips.filter(c => c.status !== 'deleted'), clipOpts: { scenes: CLIP_SCENES, poses: CLIP_POSES, actions: CLIP_ACTIONS, shots: CLIP_SHOTS }, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ version: VERSION, feedbackCount: load('feedback', []).length, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, clips: clips.filter(c => c.status !== 'deleted'), clipOpts: { scenes: CLIP_SCENES, poses: CLIP_POSES, actions: CLIP_ACTIONS, shots: CLIP_SHOTS }, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
     for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 't2vModel', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
@@ -718,6 +718,17 @@ const routes = {
   },
   // ---------- 数字人形象 ----------
   // ---------- 数字人资产库 ----------
+  // ---------- 试用反馈：员工点右下角「反馈」写的意见，连同当时在哪个页面、最近的报错一起存下来 ----------
+  'POST /api/feedback': async body => {
+    const text = String(body.text || '').trim().slice(0, 2000);
+    if (!text) throw new Error('先写一下遇到了什么问题');
+    const fb = load('feedback', []);
+    const item = { id: newId('f'), at: Date.now(), text, page: String(body.page || '').slice(0, 40), version: VERSION, errors: (body.errors || []).slice(-5) };
+    fb.push(item); save('feedback', fb);
+    const line = `【${new Date(item.at).toLocaleString('zh-CN')}】页面：${item.page}  版本：${VERSION}\n${text}\n${item.errors.map(e => `  · 报错（${e.at}）：${String(e.msg).slice(0, 300)}`).join('\n')}\n\n`;
+    fs.appendFileSync(path.join(DATA, '试用反馈.txt'), line);
+    return { ok: true, n: fb.length };
+  },
   'POST /api/clips/gen': async body => {
     const pr = presenterById(body.presenterId); if (!pr) throw new Error('先选数字人形象');
     const scene_ = String(body.scene || '').trim() || '养殖场', pose = String(body.pose || '站着'), action = String(body.action || '讲解'), shot = String(body.shotSize || '半身');
@@ -1071,6 +1082,11 @@ const server = http.createServer(async (req, res) => {
     if (routes[key]) {
       const body = req.method === 'POST' ? await readJson(req) : {};
       return sendJson(res, 200, await routes[key](body, url.searchParams));
+    }
+    if (req.method === 'GET' && url.pathname === '/api/feedback/export') {
+      const f = path.join(DATA, '试用反馈.txt');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('试用反馈.txt')}` });
+      return res.end(fs.existsSync(f) ? fs.readFileSync(f) : '还没有反馈。');
     }
     if (req.method === 'GET' && url.pathname.startsWith('/media/')) return sendFile(req, res, safeJoin(MEDIA, url.pathname.slice(7)) || '', false);
     if (req.method === 'GET' && url.pathname.startsWith('/voice/')) return sendFile(req, res, safeJoin(VOICE_DIR, url.pathname.slice(7)) || '', false);
