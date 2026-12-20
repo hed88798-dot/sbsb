@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.4.0';
+const APP_VERSION = '3.4.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -394,6 +394,7 @@ function renderBatchResult() {
       <div class="small muted" style="margin-bottom:8px">${own ? '企业文案，可以直接改字。' : ''}改完文案点「保存修改」，会重新出分镜、配画面、检查。下面的分镜表可以直接改：换画面、改画面要求、拆开或合并镜头。</div>
       ${it.paragraphs.map((p, k) => `<div class="pe" style="grid-template-columns:1fr"><div><textarea class="plain ${p.issues?.length ? 'bad' : ''}" rows="2" data-bp="${i}:${k}">${esc(p.text)}</textarea>${issuesHtml(p)}</div></div>`).join('')}
       <div class="row" style="margin:6px 0 12px">${hasIssue ? `<button class="btn tiny" data-fixi="${i}">合规改写（只改标红的句子）</button>` : ''}<button class="btn tiny primary" data-savei="${i}">保存修改</button></div>
+      ${$('#bPack [data-pk="flower"]').checked ? `<h4 style="margin:4px 0 6px">字幕花字</h4><div class="fwords" data-bfl="${i}"></div>` : ''}
       <h4 style="margin:4px 0 6px">分镜表（${it.segments.length} 个镜头）</h4>${shotNote(it.planAI, it.planNote)}
       ${it.segments.map((s, k) => shotRow(s, `b:${i}:${k}`, k, it.segments.length, it.avatarMode, it.presenterId || $('#bPresenter').value)).join('')}
     </td></tr>`;
@@ -406,6 +407,9 @@ function renderBatchResult() {
     <table class="batch"><thead><tr><th></th><th>#</th><th>开头</th><th>发到</th><th>约</th><th>画面</th><th>镜头重合</th><th>文案相似</th>${ref ? '<th>参考相似</th>' : ''}<th>检查</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <div class="sticky-foot"><div class="nums"><div><small>已勾选</small><b>${kept.length} 条</b></div><div><small>总时长约</small><b>${Math.floor(secs / 60)} 分 ${secs % 60} 秒</b></div>${avSecs ? `<div><small>数字人出镜</small><b>约 ${avSecs} 秒</b></div>` : ''}</div>
     <button class="btn primary" id="bRender" ${kept.length ? '' : 'disabled'}>合成勾选的 ${kept.length} 条</button></div>`;
+  const fh = box.querySelector('[data-bfl]');
+  if (fh) { const it = BT.items[+fh.dataset.bfl]; it.fl = it.fl || {}; const texts = () => (it.segments.length ? it.segments : it.paragraphs).map(x => x.text).filter(Boolean);
+    flowerLoad(it.fl, texts(), BT.params.productId).then(() => { it.flowerWords = [...it.fl.on]; return flowerMount(fh, it.fl, texts, () => $('#bPack [data-pk="fstyle"]').value, () => { it.flowerWords = [...it.fl.on]; }); }).catch(() => {}); }
 }
 async function replan(i, opts = {}) {
   const keeps = BT.items.map(x => x.keep);
@@ -1656,7 +1660,7 @@ $$('[data-pk="fstyle"]').forEach(sel => { sel.innerHTML = FSTYLES.map(([k, n]) =
 const packOf = id => {
   const q = k => $(`${id} [data-pk="${k}"]`);
   const p = { music: q('music').value, musicVolume: +q('vol').value / 100, flower: q('flower').checked, flowerStyle: q('fstyle')?.value || 'yellow', cover: q('cover').checked };
-  if (id === '#sPack' && SD.flower) p.flowerWords = SD.flower.words.filter(w => SD.flower.on.has(w));
+  if (id === '#sPack' && SD.flower?.on) p.flowerWords = [...SD.flower.on];
   if (q('c1')) p.coverLines = [q('c1').value, q('c2').value];
   return p;
 };
@@ -1682,35 +1686,52 @@ document.addEventListener('click', async e => {
     b.textContent = '停止';
   } catch (err) { toast(err.message); b.textContent = '和配音一起试听'; } finally { b.disabled = false; }
 });
-// 花字：推荐的词默认都花，点一下取消；也可以自己加词
+// 花字编辑：按成片里一样的切法列出每行字幕，花字直接标亮。点亮的字取消，选中字幕里的字可以加。
+// st = { text, all: [全部认得的词], on: [要花的词] }；单条存在 SD.flower，批量存在 item.fl
+const FL = new WeakMap();
+async function flowerLoad(st, texts, productId) {
+  const text = texts.join(''); if (st.text === text && st.all) return;
+  const r = await api('POST', '/api/flower/preview', { texts, productId });
+  const off = new Set((st.all || []).filter(w => !(st.on || []).includes(w))), extra = (st.all || []).filter(w => !r.words.includes(w) && text.includes(w));
+  st.text = text; st.all = [...r.words, ...extra]; st.on = st.all.filter(w => !off.has(w));
+}
+async function flowerDraw(host) {
+  const c = FL.get(host); if (!c) return; const { st } = c;
+  const r = await api('POST', '/api/flower/preview', { texts: c.texts(), words: st.on });
+  const line = l => { let out = '', p = 0; for (const m of l.m) { out += esc(l.t.slice(p, m.i)) + `<mark data-fw="${esc(l.t.slice(m.i, m.i + m.len))}" class="${m.over ? 'over' : ''}" title="${m.over ? '这一行已经花了两处，这个不会花上' : '点一下取消'}">${esc(l.t.slice(m.i, m.i + m.len))}</mark>`; p = m.i + m.len; } return `<div class="fline">${out + esc(l.t.slice(p))}</div>`; };
+  const offs = st.all.filter(w => !st.on.includes(w));
+  host.innerHTML = `<div class="fprev fs-${c.style()}">${r.lines.map(line).join('') || '<span class="small muted">还没有文案</span>'}</div>
+    <div class="row" style="margin-top:8px;gap:8px"><button class="btn tiny" data-fwsel>把选中的字设为花字</button><span class="small muted">点亮色的字取消；用鼠标在上面选中几个字再点这个按钮添加。每行最多花两处，排第三的用虚线标出，不会花上。</span></div>
+    ${offs.length ? `<div class="row small" style="margin-top:6px;gap:6px"><span class="muted">已取消：</span>${offs.map(w => `<button class="chipbtn" data-fwon="${esc(w)}" title="点一下恢复">${esc(w)}</button>`).join('')}</div>` : ''}`;
+}
+function flowerMount(host, st, texts, style, onChange) { FL.set(host, { st, texts, style, onChange }); return flowerDraw(host); }
+document.addEventListener('mousedown', e => { if (e.target.closest('[data-fwsel]')) e.preventDefault(); }); // 点按钮时别把选中的字弄丢
+document.addEventListener('click', e => {
+  const host = e.target.closest('.fwords'); const c = host && FL.get(host); if (!c) return;
+  const { st } = c, mk = e.target.closest('mark[data-fw]'), on = e.target.closest('[data-fwon]');
+  if (mk) { const w = mk.dataset.fw; st.on = st.on.filter(x => x !== w); }
+  else if (on) { const w = on.dataset.fwon; if (!st.on.includes(w)) st.on.push(w); }
+  else if (e.target.closest('[data-fwsel]')) {
+    const sel = window.getSelection(), w = sel.toString().replace(/\s/g, '');
+    if (!w || !host.querySelector('.fprev').contains(sel.anchorNode)) return toast('先用鼠标在字幕里选中要花的字');
+    if (w.length > 10) return toast('选得太长了，花字一般 2～6 个字');
+    if (!st.text.includes(w)) return toast('只能选同一行里的字');
+    if (!st.all.includes(w)) st.all.push(w); if (!st.on.includes(w)) st.on.push(w); sel.removeAllRanges();
+  } else return;
+  c.onChange?.(); flowerDraw(host);
+});
+const sTexts = () => (SD.segments.length ? SD.segments : SD.paragraphs).map(x => x.text).filter(Boolean);
 async function prepFlower() {
-  const text = SD.segments.map(x => x.text).join('') || SD.paragraphs.map(x => x.text).join('');
-  if (SD.flower && SD.flower.text === text) return renderFlower();
-  try {
-    const r = await api('POST', '/api/flower/suggest', { text, productId: $('#sProduct').value });
-    const keepOff = SD.flower ? new Set(SD.flower.words.filter(w => !SD.flower.on.has(w))) : new Set(), extra = SD.flower ? SD.flower.words.filter(w => !r.words.includes(w) && text.includes(w)) : [];
-    const words = [...r.words, ...extra];
-    SD.flower = { text, words, on: new Set(words.filter(w => !keepOff.has(w))) };
-  } catch { SD.flower = { text, words: [], on: new Set() }; }
+  SD.flower = SD.flower || {};
+  try { await flowerLoad(SD.flower, sTexts(), $('#sProduct').value); } catch {}
   renderFlower();
 }
 function renderFlower() {
-  const f = SD.flower, box = $('#sFlower'); if (!f) return;
-  box.classList.toggle('hide', !$('#sPack [data-pk="flower"]').checked);
-  box.innerHTML = `<div class="small muted" style="margin:6px 0">点词可以取消或恢复；最多每行三处</div><div class="presets">${f.words.map(w => `<button class="chipbtn" data-fw="${esc(w)}" aria-pressed="${f.on.has(w)}">${esc(w)}</button>`).join('') || '<span class="small muted">文案里没找到推荐的词，可以自己加</span>'}</div>
-    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input type="text" id="sFwAdd" placeholder="加一个要花的词，必须是文案里有的字" style="flex:1"><button class="btn tiny" id="sFwGo">加上</button></div>`;
+  const box = $('#sFlower'); box.classList.toggle('hide', !$('#sPack [data-pk="flower"]').checked);
+  if (SD.flower?.all) flowerMount(box, SD.flower, sTexts, () => $('#sPack [data-pk="fstyle"]').value);
 }
-$('#sFlower').addEventListener('click', e => {
-  const c = e.target.closest('[data-fw]'); const f = SD.flower; if (!f) return;
-  if (c) { const w = c.dataset.fw; f.on.has(w) ? f.on.delete(w) : f.on.add(w); c.setAttribute('aria-pressed', f.on.has(w)); return; }
-  if (e.target.closest('#sFwGo')) {
-    const w = $('#sFwAdd').value.trim(); if (!w) return;
-    if (!f.text.includes(w)) return toast('文案里没有「' + w + '」这几个字');
-    if (!f.words.includes(w)) f.words.push(w); f.on.add(w); renderFlower();
-  }
-});
-$('#sFlower').addEventListener('keydown', e => { if (e.target.id === 'sFwAdd' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#sFwGo').click(); } });
 $('#sPack [data-pk="flower"]').addEventListener('change', () => renderFlower());
+$$('[data-pk="fstyle"]').forEach(sel => sel.addEventListener('change', () => $$('.fwords .fprev').forEach(p => { p.className = 'fprev fs-' + sel.value; })));
 $('#sPack [data-pk="cover"]').addEventListener('change', e => $('#sCoverTxt').classList.toggle('hide', !e.target.checked));
 async function prepCover() {
   const c1 = $('#sPack [data-pk="c1"]'), c2 = $('#sPack [data-pk="c2"]'); if (c1.value || c2.value) return;

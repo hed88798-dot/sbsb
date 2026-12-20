@@ -62,7 +62,7 @@ function textMaterial(text, { size, color = [1, 1, 1], marks = [], markColor, ma
 function audioMaterial(file, dur) { const id = hex(); return { app_id: 0, category_id: '', category_name: 'local', check_flag: 3, copyright_limit_type: 'none', duration: US(dur), effect_id: '', formula_id: '', id, local_material_id: id, music_id: id, name: path.basename(file), path: file, source_platform: 0, type: 'extract_music', wave_points: [] }; }
 function videoMaterial(file, dur, w, h) { const id = hex(); return { audio_fade: null, category_id: '', category_name: 'local', check_flag: 63487, crop: { upper_left_x: 0.0, upper_left_y: 0.0, upper_right_x: 1.0, upper_right_y: 0.0, lower_left_x: 0.0, lower_left_y: 1.0, lower_right_x: 1.0, lower_right_y: 1.0 }, crop_ratio: 'free', crop_scale: 1.0, duration: US(dur), height: h, id, local_material_id: '', material_id: id, material_name: path.basename(file), media_path: '', path: file, type: 'video', width: w }; }
 
-export const draftNameOf = job => `${String(job.title || '成片').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 20)}_${job.id}`;
+export const draftNameOf = job => `${String(job.title || "成片").replace(/[\\/:*?"<>|\s，。！？、：；,.!?;:]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 20)}_${job.id}`;
 
 // 生成草稿。用的是合成时留下的中间文件（每个镜头的画面、每句配音），所以只能给合成好的视频做
 export async function exportDraft(cfg, job, { root, product, musicFile }) {
@@ -70,6 +70,12 @@ export async function exportDraft(cfg, job, { root, product, musicFile }) {
   const list = f => { try { return fs.readFileSync(path.join(dir, f), 'utf8').split('\n').map(l => l.match(/^file '(.+)'$/)?.[1]).filter(Boolean).map(x => path.join(dir, x)); } catch { return []; } };
   const vids = list('v.txt'), auds = list('a.txt');
   if (!vids.length || vids.length !== auds.length || !vids.every(f => fs.existsSync(f))) throw new Error('这条视频的中间文件不全（可能是旧版本做的或已经清理），重新合成一次再导出到剪映');
+  const name = draftNameOf(job), out = path.join(root, name), media = path.join(out, 'materials');
+  // 已经生成过新版草稿（带素材文件夹）就不重做，免得冲掉员工在剪映里的修改
+  if (fs.existsSync(path.join(media, '.ok')) && fs.existsSync(path.join(out, 'draft_content.json'))) return { name, path: out, reused: true };
+  fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(media, { recursive: true });
+  // 素材复制进剪映自己的草稿文件夹：Mac 版剪映有沙盒，读不了别的文件夹里的文件（会显示「暂无访问权限」）
+  const place = src => { const dst = path.join(media, path.basename(src)); if (!fs.existsSync(dst)) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE); return dst; };
   const W = cfg.width, H = cfg.height;
   const d = JSON.parse(JSON.stringify(TPL));
   d.id = crypto.randomUUID().toUpperCase(); d.canvas_config = { width: W, height: H, ratio: 'original' }; d.fps = 30;
@@ -82,9 +88,9 @@ export async function exportDraft(cfg, job, { root, product, musicFile }) {
   for (let i = 0; i < vids.length; i++) {
     const ad = await duration(cfg, auds[i]), vd = await duration(cfg, vids[i]);
     const dur = Math.min(ad, vd || ad);
-    const vm = videoMaterial(vids[i], vd || dur, W, H), sv = speed(); M.videos.push(vm); M.speeds.push(sv);
+    const vm = videoMaterial(place(vids[i]), vd || dur, W, H), sv = speed(); M.videos.push(vm); M.speeds.push(sv);
     vSegs.push(seg(vm.id, t, dur, { source: { start: 0, duration: US(dur) }, refs: [sv.id], clip: { video: true }, renderIndex: 0 }));
-    const am = audioMaterial(auds[i], ad), sa = speed(); M.audios.push(am); M.speeds.push(sa);
+    const am = audioMaterial(place(auds[i]), ad), sa = speed(); M.audios.push(am); M.speeds.push(sa);
     aSegs.push(seg(am.id, t, dur, { source: { start: 0, duration: US(dur) }, refs: [sa.id], renderIndex: 1 }));
     // 字幕：和成片一样按 14 个字一行切，按字数分配时间；花字词换颜色、放大一点
     const text = job.segments[i]?.text || '', lines = subtitleChunks(text);
@@ -103,7 +109,7 @@ export async function exportDraft(cfg, job, { root, product, musicFile }) {
   if (musicFile && fs.existsSync(musicFile)) {
     const md = await duration(cfg, musicFile); const vol = Math.min(1, Math.max(0, Number(pack.musicVolume ?? 0.15)));
     if (md > 0.5) {
-      let at = 0; const mm = audioMaterial(musicFile, md); M.audios.push(mm);
+      let at = 0; const mm = audioMaterial(place(musicFile), md); M.audios.push(mm);
       while (at < t - 0.05) {
         const len = Math.min(md, t - at), sp = speed(); M.speeds.push(sp); const refs = [sp.id];
         if (at + len >= t - 0.05) { const f = { id: hex(), fade_in_duration: 0, fade_out_duration: US(Math.min(1.5, len)), fade_type: 0, type: 'audio_fade' }; M.audio_fades.push(f); refs.push(f.id); }
@@ -119,13 +125,12 @@ export async function exportDraft(cfg, job, { root, product, musicFile }) {
   d.duration = US(t);
   d.tracks = [track('video', '画面', vSegs), track('audio', '配音', aSegs), ...(bSegs.length ? [track('audio', '背景音乐', bSegs)] : []), track('text', '字幕', tSegs), ...(appr.length ? [track('text', '批准文号', appr)] : [])];
 
-  const name = draftNameOf(job), out = path.join(root, name);
-  fs.mkdirSync(out, { recursive: true });
   const json = JSON.stringify(d);
   fs.writeFileSync(path.join(out, 'draft_content.json'), json);
   fs.writeFileSync(path.join(out, 'draft_info.json'), json); // 有的剪映版本读这个名字
   const meta = { ...META, draft_id: crypto.randomUUID().toUpperCase(), draft_name: name, draft_fold_path: out.replace(/\\/g, '/'), draft_root_path: root.replace(/\\/g, '/'), tm_duration: US(t) };
   fs.writeFileSync(path.join(out, 'draft_meta_info.json'), JSON.stringify(meta));
+  fs.writeFileSync(path.join(media, '.ok'), '');
   return { name, path: out, duration: t, shots: vSegs.length };
 }
 

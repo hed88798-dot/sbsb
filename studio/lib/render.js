@@ -34,7 +34,8 @@ export function subtitleChunks(text, maxLen = 14) {
 
 // 花字：字幕里的关键信息（产品名、用量数字、常见养殖词）换成黄色、稍大一点
 const FLOWER_TERMS = ['热应激', '拉稀', '腹泻', '咳喘', '呼吸道', '采食', '食欲', '产蛋率', '料肉比', '休药期', '免疫力', '应激', '掉膘', '长膘', '出栏', '饮水', '拌料', '混饮', '兑水', '小黄车', '消化', '肠道', '保温', '通风', '降温', '寄生虫', '驱虫', '产奶', '发情', '配种'];
-const NUM_UNIT = /\d+(?:\.\d+)?\s*(?:毫升|ml|mL|克|千克|公斤|斤|升|天|小时|次|倍|%|头|只|袋|瓶|吨)/g;
+// 带单位的数量：阿拉伯数字（1毫升、5天、20斤）或中文数字（半袋、两天、三次）
+const NUM_UNIT = /(?:\d+(?:\.\d+)?\s*(?:毫升|ml|mL|克|千克|公斤|斤|升|天|小时|次|倍|%|头|只|袋|包|瓶|吨)|(?<![一二两三四五六七八九十半])[一二两三四五六七八九十半]+(?:个)?(?:毫升|克|公斤|斤|升|天|小时|袋|包|瓶|次|倍)(?![性]))/g;
 // 花字样式（ASS 颜色是 BGR 顺序）
 export const FLOWER_STYLES = {
   yellow: { name: '亮黄放大', tag: '\\c&H00D2FF&\\fscx112\\fscy112' },
@@ -50,12 +51,14 @@ export function suggestFlower(text, product) {
   return hits.sort((a, b) => a.i - b.i).map(h => h.w);
 }
 // keys：要花的词；manual 为 true 时只花这些词，不再自动加数字。返回要花的位置
-export function flowerMarks(line, keys, { manual = false } = {}) {
+export const FLOWER_PER_LINE = 2; // 每行字幕最多花两处，多了就花了
+export function flowerMarks(line, keys, { manual = false, all = false } = {}) {
   const marks = [];
   const add = (i, len) => { if (len > 0 && !marks.some(m => i < m.i + m.len && m.i < i + len)) marks.push({ i, len }); };
   for (const k of [...(keys || [])].sort((a, b) => b.length - a.length)) { if (!k) continue; let i = line.indexOf(k); while (i >= 0) { add(i, k.length); i = line.indexOf(k, i + k.length); } }
   if (!manual) for (const m of line.matchAll(NUM_UNIT)) add(m.index, m[0].length);
-  return marks.sort((a, b) => a.i - b.i).slice(0, manual ? 3 : 2); // 自动时一行最多两处，多了就花了；手动选的放宽到三处
+  marks.sort((a, b) => a.i - b.i);
+  return all ? marks.map((m, k) => ({ ...m, over: k >= FLOWER_PER_LINE })) : marks.slice(0, FLOWER_PER_LINE);
 }
 function flower(line, keys, opt = {}) {
   const marks = flowerMarks(line, keys, opt);

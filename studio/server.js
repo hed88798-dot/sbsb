@@ -7,7 +7,7 @@ import { ROOT, DATA, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save
 import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
 import * as jy from './lib/jianying.js';
-import { renderJob, probeMaterial, grabFrames, subsFilter, suggestFlower, makeCover, coverLines, FLOWER_STYLES } from './lib/render.js';
+import { renderJob, probeMaterial, grabFrames, subsFilter, suggestFlower, makeCover, coverLines, FLOWER_STYLES, subtitleChunks, flowerMarks } from './lib/render.js';
 import * as director from './lib/director.js';
 import * as h3 from './lib/h3.js';
 import * as lipsync from './lib/lipsync.js';
@@ -21,7 +21,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.4.0';
+export const VERSION = '3.4.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -1010,6 +1010,7 @@ const routes = {
     const mu = music.find(m => m.id === job.pack?.musicId);
     const r = await jy.exportDraft(config, job, { root, product: productById(job.productId), musicFile: mu ? path.join(MUSIC_DIR, mu.file) : null });
     job.jy = { draft: r.name, path: r.path, status: 'editing', at: Date.now() }; save('jobs', jobs);
+    if (r.reused) return { ...r, tip: '这条已经有剪映草稿了，打开剪映接着改「' + r.name + '」就行' };
     return { ...r, tip: '打开剪映专业版，在首页草稿里找「' + r.name + '」。改好后直接导出，文件名别改，系统会自动收回来' };
   },
   'POST /api/jianying/cancel': async body => { const job = jobs.find(j => j.id === body.id); if (job?.jy) { job.jy.status = 'cancelled'; save('jobs', jobs); } return { ok: true }; },
@@ -1022,6 +1023,12 @@ const routes = {
   'POST /api/jianying/scan': async () => ({ n: await scanJianying() }),
   'POST /api/check/ai': async body => ai.reviewCompliance(config, { text: String(body.text || '').slice(0, 3000), product: productById(body.productId), nature: body.nature }),
   'POST /api/flower/suggest': async body => ({ words: suggestFlower(String(body.text || ''), productById(body.productId)), styles: Object.entries(FLOWER_STYLES).map(([k, v]) => ({ id: k, name: v.name })) }),
+  // 花字预览：按成片里一样的规则切字幕行、标花字。words 不传时用推荐词
+  'POST /api/flower/preview': async body => {
+    const texts = (body.texts || []).map(t => String(t || '')).filter(Boolean);
+    const words = Array.isArray(body.words) ? body.words.map(w => String(w || '').trim()).filter(Boolean) : suggestFlower(texts.join(''), productById(body.productId));
+    return { words, lines: texts.flatMap(t => subtitleChunks(t)).map(t => ({ t, m: flowerMarks(t, words, { manual: true, all: true }) })) };
+  },
   'POST /api/cover': async body => {
     const job = jobs.find(j => j.id === body.id); if (!job || job.status !== 'done') throw new Error('这条视频还没合成好');
     const lines = Array.isArray(body.lines) ? body.lines.slice(0, 2).map(x => String(x || '')) : undefined;
@@ -1076,7 +1083,7 @@ const routes = {
     const batchId = newId('b');
     const rv = config.review, order = items.map((_, k) => k).sort(() => Math.random() - 0.5);
     const toReview = new Set(rv.mode === 'all' ? order : rv.mode === 'sample' ? order.slice(0, rv.n) : []);
-    const created = items.map((it, k) => createJob({ ...it, review: toReview.has(k), confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, pack: body.pack, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
+    const created = items.map((it, k) => createJob({ ...it, review: toReview.has(k), confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, pack: Array.isArray(it.flowerWords) ? { ...(body.pack || {}), flowerWords: it.flowerWords } : body.pack, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
     return { batchId, count: created.length };
   },
   'POST /api/batch': async body => {
