@@ -3,16 +3,16 @@
 // 平台下线安排（核对于 2026-12-21）：qwen-plus、qwen3-vl-plus、qwen3-asr-flash、qwen3-tts-flash、videoretalk 在 2027-03-01 停用
 export const SLOTS = {
   text: {
-    label: '写文案、出分镜、合规检查', key: 'textModel', backupKey: 'textBackup', def: 'qwen-plus', backup: 'qwen3.7-plus',
-    options: [['qwen-plus', '标准版（3 月 1 日停用）'], ['qwen3.7-plus', '新版·均衡'], ['qwen3.8-flash', '新版·省钱'], ['qwen4-max', '新版·效果最好']]
+    label: '写文案', key: 'textModel', backupKey: 'textBackup', def: 'qwen-plus', backup: 'qwen3.7-plus',
+    options: [['qwen-plus', '标准版'], ['qwen3.7-plus', '新版·均衡'], ['qwen3.8-flash', '新版·省钱'], ['qwen4-max', '新版·效果最好']]
   },
   vision: {
-    label: '看图（挑素材、查底片字幕）', key: 'visionModel', backupKey: 'visionBackup', def: 'qwen3-vl-plus', backup: 'qwen3.7-plus',
-    options: [['qwen3-vl-plus', '标准版（3 月 1 日停用）'], ['qwen3.7-plus', '新版·均衡'], ['qwen3.8-flash', '新版·省钱'], ['qwen4-max', '新版·效果最好']]
+    label: '看图', key: 'visionModel', backupKey: 'visionBackup', def: 'qwen3-vl-plus', backup: 'qwen3.7-plus',
+    options: [['qwen3-vl-plus', '标准版'], ['qwen3.7-plus', '新版·均衡'], ['qwen3.8-flash', '新版·省钱'], ['qwen4-max', '新版·效果最好']]
   },
   asr: {
-    label: '语音转文字（参考视频提文案）', key: 'asrModel', backupKey: 'asrBackup', def: 'qwen3-asr-flash', backup: 'qwen-audio-3.1-asr-flash',
-    options: [['qwen3-asr-flash', '标准版（3 月 1 日停用）'], ['qwen-audio-3.1-asr-flash', '新版']]
+    label: '语音转文字', key: 'asrModel', backupKey: 'asrBackup', def: 'qwen3-asr-flash', backup: 'qwen-audio-3.1-asr-flash',
+    options: [['qwen3-asr-flash', '标准版'], ['qwen-audio-3.1-asr-flash', '新版']]
   }
 };
 const KNOWN = id => Object.values(SLOTS).some(s => s.options.some(o => o[0] === id));

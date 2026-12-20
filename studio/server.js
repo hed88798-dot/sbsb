@@ -24,7 +24,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL, VOICE_BACKUP, ttsFallen } from './lib/voices.js';
 
-export const VERSION = '3.9.0';
+export const VERSION = '3.9.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -106,7 +106,7 @@ jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error =
 save('jobs', jobs);
 
 const mask = k => k ? '已填写（' + k.slice(0, 5) + '…' + k.slice(-4) + '）' : '';
-const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, showApproval: config.showApproval !== false, companyName: config.companyName, slots: models.publicSlots(config), voiceBackup: { male: config.voiceBackupMale || VOICE_BACKUP.男, female: config.voiceBackupFemale || VOICE_BACKUP.女, on: ttsFallen.on }, workspaceId: config.workspaceId || '', lipEngines: Object.fromEntries(Object.entries(lipsync.ENGINES).map(([k, e]) => [k, { name: e.name, short: e.short, kind: e.kind, keyName: e.keyName, retire: e.retire || '', price: lipsync.priceOf(config, k), ready: lipsync.hasKey(config, k) }])), h3Defaults: h3.DEFAULT_WORKFLOWS });
+const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, showApproval: config.showApproval !== false, companyName: config.companyName, slots: models.publicSlots(config), voiceBackup: { male: config.voiceBackupMale || VOICE_BACKUP.男, female: config.voiceBackupFemale || VOICE_BACKUP.女, on: ttsFallen.on }, lipEngines: Object.fromEntries(Object.entries(lipsync.ENGINES).map(([k, e]) => [k, { name: e.name, short: e.short, kind: e.kind, keyName: e.keyName, retire: e.retire || '', price: lipsync.priceOf(config, k), ready: lipsync.hasKey(config, k) }])), h3Defaults: h3.DEFAULT_WORKFLOWS });
 
 // ---------- 小工具 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
@@ -562,7 +562,6 @@ const routes = {
     if (typeof body.companyName === 'string' && body.companyName.trim()) next.companyName = body.companyName.trim().slice(0, 20);
     if (body.lipEngine && lipsync.ENGINES[body.lipEngine]) next.lipEngine = body.lipEngine;
     models.setFromBody(next, body);
-    if (typeof body.workspaceId === 'string') next.workspaceId = body.workspaceId.trim().replace(/[^\w-]/g, '');
     if (body.lipPrices && typeof body.lipPrices === 'object') next.prices = { ...next.prices, lip: Object.fromEntries(Object.keys(lipsync.ENGINES).map(k => [k, Number.isFinite(Number(body.lipPrices[k])) && body.lipPrices[k] !== '' ? Math.max(0, Number(body.lipPrices[k])) : lipsync.priceOf(next, k)])) };
     if (typeof body.jyDraftDir === 'string') next.jyDraftDir = body.jyDraftDir.trim();
     if (typeof body.jyExportDir === 'string') next.jyExportDir = body.jyExportDir.trim();
@@ -1197,7 +1196,7 @@ const routes = {
     const old = jobs.find(j => j.id === body.id); if (!old) throw new Error('这条视频已经不在了');
     if (!lipsync.ENGINES[body.engine]) throw new Error('没有这种对口型方式');
     if (!old.avatarMode || old.avatarMode === 'none') throw new Error('这条视频没有数字人出镜，不用对口型');
-    const j = createJob({ ...old, title: `${old.title.replace(/（[^（）]*(改嘴型|照片生成|Retalk|LivePortrait|H3)[^（）]*）$/, '')}（${lipsync.ENGINES[body.engine].short}）`.slice(0, 40), lipEngine: body.engine, topicId: null, batchId: null, confirmedRisk: old.confirmedRisk });
+    const j = createJob({ ...old, title: `${old.title.replace(/（[^（）]*(最自然|标清|高清|改嘴型|照片生成|Retalk|LivePortrait|H3)[^（）]*）$/, '')}（${lipsync.ENGINES[body.engine].short}）`.slice(0, 40), lipEngine: body.engine, topicId: null, batchId: null, confirmedRisk: old.confirmedRisk });
     return j;
   },
   'POST /api/render/batch': async body => {

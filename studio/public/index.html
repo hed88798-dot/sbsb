@@ -375,22 +375,21 @@
         </div>
         <div class="small muted" id="jyStatus" style="margin-top:8px"></div>
         <div class="row" style="margin-top:12px"><button class="btn primary" id="setJySave">保存</button><button class="btn" id="setJyScan">现在找一下剪映导出的成片</button></div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>AI 服务</h3><p class="hint">密钥只保存在这台电脑的 data 文件夹里，不会上传。不知道填什么请联系管理员。</p>
+      <div class="panel" style="margin-bottom:16px"><h3>AI 服务</h3>
         <div class="grid2f">
-          <label class="field" style="margin:0"><span>AI 服务密钥（文案、配音、看图、改嘴型）</span><div class="row"><input type="password" id="setKey" autocomplete="off"><button class="btn" id="btnClearKey">清除</button></div></label>
+          <label class="field" style="margin:0"><span>AI 服务密钥</span><div class="row"><input type="password" id="setKey" autocomplete="off"><button class="btn" id="btnClearKey">清除</button></div></label>
           <label class="field" style="margin:0"><span>默认音色</span><select id="setVoice"></select></label>
-          <label class="field" style="margin:0"><span>视频服务令牌（生成视频、照片生成数字人）</span><div class="row"><input type="password" id="setAutodl" autocomplete="off"><button class="btn" id="btnClearAutodl">清除</button></div></label>
-          <label class="field" style="margin:0"><span>画图服务密钥（「先出首帧」画首帧）</span><div class="row"><input type="password" id="setMinimax" autocomplete="off"><button class="btn" id="btnClearMinimax">清除</button></div></label>
-          <label class="field" style="margin:0"><span>工作空间 ID（改嘴型备用线路用，可不填）</span><input type="text" id="setWs" autocomplete="off"></label>
+          <label class="field" style="margin:0"><span>视频服务令牌</span><div class="row"><input type="password" id="setAutodl" autocomplete="off"><button class="btn" id="btnClearAutodl">清除</button></div></label>
+          <label class="field" style="margin:0"><span>画图服务密钥</span><div class="row"><input type="password" id="setMinimax" autocomplete="off"><button class="btn" id="btnClearMinimax">清除</button></div></label>
         </div>
         <div class="row" style="margin-top:14px"><button class="btn primary" data-savecfg>保存</button><button class="btn" id="btnTestText">测试文案</button><button class="btn" id="btnTestTts">试听配音</button></div>
         <div class="small muted" id="testOut" style="margin-top:10px"></div><audio id="ttsAudio" controls class="hide" style="margin-top:8px"></audio>
       </div>
       <div class="panel" style="margin-bottom:16px"><h3>模型与备用</h3>
-        <p class="hint">每项功能有一个主用、一个备用。主用调不通（比如平台停用了）时，系统自动改用备用，不用手动处理；也可以在这里直接换主用。</p>
+        <p class="hint">主用用不了时，自动换备用。</p>
         <table class="plain slottable"><thead><tr><th>功能</th><th>主用</th><th>备用</th><th>状态</th></tr></thead><tbody id="setSlots"></tbody></table>
         <div class="grid2f" style="margin-top:12px">
-          <label class="field" style="margin:0"><span>部分系统音色停用后，男声换成</span><select id="setVbM"></select></label>
+          <label class="field" style="margin:0"><span>音色用不了时，男声换成</span><select id="setVbM"></select></label>
           <label class="field" style="margin:0"><span>女声换成</span><select id="setVbF"></select></label>
         </div>
         <div class="small muted" id="vbState" style="margin-top:6px"></div>
@@ -404,8 +403,7 @@
           <label class="field" style="margin:0"><span>首帧单价（元/张，只用来估算）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
         </div>
         <h3 style="margin-top:18px">数字人对口型</h3>
-        <p class="hint">数字人出镜的句子要把嘴型对上配音。选一种当默认；出片时可以单条换，做好的视频也能在「更多 → 换对口型方式再出一版」里换一种，对比效果、用时和花费。</p>
-        <table class="plain liptable"><thead><tr><th>默认</th><th>方式</th><th>要用</th><th>单价（元/秒）</th></tr></thead><tbody id="setLipRows"></tbody></table>
+        <table class="plain liptable"><thead><tr><th>默认</th><th>效果</th><th>单价（元/秒）</th></tr></thead><tbody id="setLipRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
       <div class="panel keytest"><h3>视频合成</h3>
         <div class="grid2f">

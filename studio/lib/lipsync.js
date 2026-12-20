@@ -1,6 +1,6 @@
 // 数字人对口型：配音 → 口型对上配音的说话视频。三种做法可选（设置里选默认，出片时也能单条改）：
 //   retalk       阿里百炼 VideoRetalk：拿形象的「底片」（一段人对着镜头的视频）只改嘴，画面最自然。用百炼 Key，0.08 元/秒
-//   pixverse     阿里百炼上的爱诗 PixVerse 对口型：同样是底片只改嘴，作 Retalk 下线后的备用线路。用百炼 Key，0.12 元/秒，不加水印
+//   （爱诗 PixVerse 对口型 0.12 元/秒太贵，v3.9.1 去掉了）
 //   （阿里 LivePortrait 已在 2026-10-10 被百炼下线，调用会报 Model not exist，所以去掉了；老设置里选了它的自动改回默认）
 //   h3_480/768   AutoDL 上的 MiniMax H3「图生视频-音频同步」：拿形象照重新生成整段说话视频。用 AutoDL 令牌，480p 约 0.04、768p 约 0.06 元/秒
 // 底片比配音短时，先把底片「正放、倒放」来回接到和配音一样长，看不出接缝
@@ -15,10 +15,9 @@ const DS_BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com';
 // kind：clip 用底片改嘴 / photo 用形象照生成。max：一段最长几秒，再长就分段
 export const ENGINES = {
 // 界面上只用 name / short（按效果命名，不出现厂商和模型名）
-  retalk: { name: '改嘴型（用底片，画面最自然）', short: '改嘴型', kind: 'clip', key: 'apiKey', price: 0.08, max: 60, keyName: 'AI 服务密钥', retire: '3 月 1 日停用' },
-  pixverse: { name: '改嘴型·备用线路（用底片）', short: '改嘴型·备用', kind: 'clip', key: 'apiKey', price: 0.12, max: 60, keyName: 'AI 服务密钥' },
-  h3_480: { name: '照片生成·标清', short: '照片生成·标清', kind: 'photo', key: 'autodlToken', price: 0.04, max: 14, res: '480', keyName: '视频服务令牌' },
-  h3_768: { name: '照片生成·高清', short: '照片生成·高清', kind: 'photo', key: 'autodlToken', price: 0.06, max: 14, res: '768', keyName: '视频服务令牌' }
+  retalk: { name: '最自然', short: '最自然', kind: 'clip', key: 'apiKey', price: 0.08, max: 60, keyName: 'AI 服务密钥' }, // 2027-03-01 平台停用
+  h3_480: { name: '标清', short: '标清', kind: 'photo', key: 'autodlToken', price: 0.04, max: 14, res: '480', keyName: '视频服务令牌' },
+  h3_768: { name: '高清', short: '高清', kind: 'photo', key: 'autodlToken', price: 0.06, max: 14, res: '768', keyName: '视频服务令牌' }
 };
 export const DEFAULT_ENGINE = 'retalk';
 export const MAX_PIECE = 60;
@@ -44,9 +43,6 @@ export async function prepareBase(cfg, clipFile, sec, out) {
   return out;
 }
 
-// 爱诗对口型官方文档写的是「业务空间」地址；设置里填了工作空间 ID 就走它，没填先试通用地址
-const PX_MODEL = 'pixverse/pixverse-lipsync';
-const pxBase = cfg => process.env.DASHSCOPE_BASE || (cfg.workspaceId ? `https://${cfg.workspaceId}.cn-beijing.maas.aliyuncs.com` : DS_BASE);
 async function dsCall(cfg, method, url, body, headers = {}, who = '百炼', base = DS_BASE) {
   const res = await fetch(base + url, {
     method, headers: { Authorization: `Bearer ${cfg.apiKey}`, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
@@ -74,15 +70,6 @@ export async function submit(cfg, engine, { baseVideo, imageFile, audioFile }) {
     if (!taskId) throw new Error('Retalk 没有返回任务号');
     return { taskId: 'rt_' + taskId, mock: false };
   }
-  if (id === 'pixverse') {
-    const [v, a] = [await ossUpload(cfg, baseVideo, PX_MODEL), await ossUpload(cfg, audioFile, PX_MODEL)];
-    const r = await dsCall(cfg, 'POST', '/api/v1/services/aigc/video-generation/video-synthesis', {
-      model: PX_MODEL, input: { media: [{ type: 'video_url', url: v }, { type: 'audio_url', url: a }] }, parameters: { watermark: false }
-    }, ASYNC, '改嘴型备用线路', pxBase(cfg));
-    const taskId = r?.output?.task_id;
-    if (!taskId) throw new Error('改嘴型备用线路没有返回任务号');
-    return { taskId: 'px_' + taskId, mock: false };
-  }
   const r = await avatar.submit(cfg, { imageFile, audioFile, resolution: e.res });
   return { taskId: 'h3_' + r.taskId, mock: false };
 }
@@ -106,9 +93,10 @@ export async function check(cfg, part, out) {
   }
   if (t.startsWith('ws_')) return { status: 'FAILED', error: 'WaveSpeed 对口型已经去掉了，删掉这条重新出片就行' };
   if (t.startsWith('lp_')) return { status: 'FAILED', error: '阿里 LivePortrait 已经被百炼下线了，换一种对口型方式再出一版' };
-  if (t.startsWith('rt_') || t.startsWith('px_')) {
-    const who = t.startsWith('rt_') ? 'Retalk' : '改嘴型备用线路';
-    const r = await dsCall(cfg, 'GET', `/api/v1/tasks/${t.slice(3)}`, null, {}, who, t.startsWith('px_') ? pxBase(cfg) : DS_BASE);
+  if (t.startsWith('px_')) return { status: 'FAILED', error: '这种对口型方式已经去掉了，换一种再出一版' };
+  if (t.startsWith('rt_')) {
+    const who = 'Retalk';
+    const r = await dsCall(cfg, 'GET', `/api/v1/tasks/${t.slice(3)}`, null, {}, who);
     const o = r?.output || {}, st = o.task_status;
     if (st === 'SUCCEEDED') {
       const url = o.video_url || o.results?.video_url || o.result?.video_url;

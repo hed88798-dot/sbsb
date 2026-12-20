@@ -296,12 +296,12 @@ async function planPieces(cfg, job, avIdx, dir, presenter) {
   const note = m => { job.notes = [...new Set([...(job.notes || []), m])]; };
   if (ENGINES[want].kind === 'clip' && !clips.length) {
     engine = 'h3_480';
-    note(`这个形象还没有审核通过的底片，${ENGINES[want].short} 只能改底片，这次改用 ${ENGINES[engine].short}`);
+    note(`这个形象还没有审核通过的底片，用不了「${ENGINES[want].short}」，这次改用「${ENGINES[engine].short}」`);
   }
   if (!ready(engine)) {
-    const alt = ['retalk', 'pixverse', 'h3_480'].find(id => ready(id) && (ENGINES[id].kind === 'photo' || clips.length));
-    if (!alt) throw new Error(`对口型用「${ENGINES[engine].name}」，但系统设置里还没填${ENGINES[engine].keyName}`);
-    note(`「${ENGINES[engine].short}」要用${ENGINES[engine].keyName}，还没填，这次改用 ${ENGINES[alt].short}`);
+    const alt = ['retalk', 'h3_480'].find(id => ready(id) && (ENGINES[id].kind === 'photo' || clips.length));
+    if (!alt) throw new Error(`对口型用「${ENGINES[engine].name}」，但系统设置里还没填${ENGINES[engine].keyName}，请联系管理员`);
+    note(`「${ENGINES[engine].short}」暂时用不了，这次改用「${ENGINES[alt].short}」`);
     engine = alt;
   }
   job.lipUsed = engine;
