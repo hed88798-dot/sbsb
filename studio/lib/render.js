@@ -5,7 +5,7 @@ import { run, duration, hasStream } from './ff.js';
 import { tts } from './ai.js';
 import { MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR } from './store.js';
 import { MAX_CHUNK, hashFiles } from './avatar.js';
-import { MAX_PIECE, prepareBase, ENGINES, isMock as lipMock } from './lipsync.js';
+import { prepareBase, ENGINES, engineOf, hasKey as lipHasKey } from './lipsync.js';
 import { roleKey } from './taxonomy.js';
 
 const PAD = 0.25; // 每句话后面留一点停顿（秒）
@@ -286,14 +286,27 @@ export function pickClip(clips, segs, used = {}) {
 }
 
 // 连续的数字人句子拼成一段音频；每片记下它覆盖哪几句、各从哪儿到哪儿。
-// 有审核过的底片：用「底片 + 改口型」，一段最长 60 秒，换底片的地方断开；没有底片：用照片让 H3 现生成，一段最长 14 秒
+// 对口型方式（job.lipEngine 或设置里的默认）：Retalk 用审核过的底片只改嘴，一段最长 60 秒，换底片的地方断开；
+// LivePortrait / H3 用形象照生成（LivePortrait 一段最长 60 秒，H3 最长 14 秒）
 async function planPieces(cfg, job, avIdx, dir, presenter) {
   const clips = (presenter.clips || []).filter(c => c.status === 'ok');
-  // 改口型的引擎没填 Key 时不能假装生成：有别的 Key（真要出片）就退回用照片现生成；一个 Key 都没有才是演示模式
-  const lipReady = !lipMock(cfg) || (!cfg.apiKey && !cfg.autodlToken);
-  const clipMode = clips.length > 0 && !!ENGINES[cfg.lipEngine || 'latentsync'] && lipReady;
-  if (clips.length && !lipReady) job.notes = [...new Set([...(job.notes || []), `形象有底片，但「${ENGINES[cfg.lipEngine || 'latentsync']}」还没填 Key，这次用照片现生成`])];
-  const maxLen = clipMode ? MAX_PIECE : MAX_CHUNK;
+  const want = engineOf(job.lipEngine || cfg.lipEngine);
+  const anyKey = !!(cfg.apiKey || cfg.autodlToken), ready = id => lipHasKey(cfg, id) || !anyKey; // 一个 Key 都没有：演示模式，照样走流程
+  let engine = want;
+  const note = m => { job.notes = [...new Set([...(job.notes || []), m])]; };
+  if (ENGINES[want].kind === 'clip' && !clips.length) {
+    engine = ready('h3_480') && cfg.autodlToken ? 'h3_480' : 'liveportrait';
+    note(`这个形象还没有审核通过的底片，${ENGINES[want].short} 只能改底片，这次改用 ${ENGINES[engine].short}`);
+  }
+  if (!ready(engine)) {
+    const alt = ['retalk', 'liveportrait', 'h3_480'].find(id => ready(id) && (ENGINES[id].kind === 'photo' || clips.length));
+    if (!alt) throw new Error(`对口型用「${ENGINES[engine].name}」，但系统设置里还没填${ENGINES[engine].keyName}`);
+    note(`「${ENGINES[engine].short}」要用${ENGINES[engine].keyName}，还没填，这次改用 ${ENGINES[alt].short}`);
+    engine = alt;
+  }
+  job.lipUsed = engine;
+  const clipMode = ENGINES[engine].kind === 'clip';
+  const maxLen = ENGINES[engine].max || MAX_CHUNK;
   const runs = [];
   // 连着的句子用同一段底片；指定的底片不同、或者从「讲知识」转到「讲产品、用法」（要换手拿产品的底片）时断开
   const prodish = i => ['product', 'usage'].includes(roleKey(job.segments[i].role));
@@ -320,9 +333,9 @@ async function planPieces(cfg, job, avIdx, dir, presenter) {
       const clip = clips.find(c => c.id === p.clipId);
       const base = path.join(dir, `avb${k}.mp4`);
       await prepareBase(cfg, clip.abs, p.dur + 0.3, base);
-      Object.assign(p, { mode: 'clip', audio: path.basename(out), base: path.basename(base), engine: cfg.lipEngine || 'latentsync', key: `${hashFiles(clip.abs, out)}_${cfg.lipEngine || 'latentsync'}`, status: 'new' });
+      Object.assign(p, { mode: 'clip', audio: path.basename(out), base: path.basename(base), engine, key: `${hashFiles(clip.abs, out)}_${engine}`, status: 'new' });
     } else {
-      Object.assign(p, { mode: 'photo', audio: path.basename(out), key: `${hashFiles(presenter.imageAbs, out)}_${cfg.avatarResolution || '480P'}`, status: 'new' });
+      Object.assign(p, { mode: 'photo', audio: path.basename(out), engine, key: `${hashFiles(presenter.imageAbs, out)}_${engine}`, status: 'new' });
     }
   }
   return pieces;

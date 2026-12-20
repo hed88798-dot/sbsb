@@ -9,12 +9,12 @@ export const MAX_CHUNK = 14; // H3 一次最长 15 秒，留一点余量
 export const hashFiles = (...files) => { const h = crypto.createHash('md5'); for (const f of files) h.update(fs.readFileSync(f)); return h.digest('hex').slice(0, 16); };
 
 // 提交一段：照片和音频直接随请求传过去
-export async function submit(cfg, { imageFile, audioFile }) {
-  if (!cfg.autodlToken && !cfg.apiKey) return { taskId: 'mock_' + Date.now(), mock: true };
+export async function submit(cfg, { imageFile, audioFile, resolution }) {
+  if (!cfg.autodlToken) return { taskId: 'mock_' + Date.now(), mock: true };
   const sec = Math.ceil(await mediaDuration(cfg, audioFile));
   const r = await h3.submit(cfg, 'avatar', {
     prompt: '画面里的人正对镜头自然地讲话，口型和声音同步，表情自然，有轻微点头和手势，镜头固定，背景不变，不要出现文字和字幕',
-    duration: sec, imageFile, audioFile
+    duration: sec, imageFile, audioFile, resolution: resolution || '480'
   });
   return { taskId: r.taskId, mock: false };
 }

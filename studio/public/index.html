@@ -96,7 +96,8 @@
             <div id="sBandWrap"><div class="q">目标时长</div><div class="seg-group" id="sBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" aria-pressed="true">30–60 秒</button><button data-v="60-90">60–90 秒</button></div></div>
             <label class="field" style="margin:0"><span>发到哪个账号</span><select id="sAccount"></select></label>
             <div><div class="q">出片方式</div><div class="seg-group" id="sAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button></div><div class="small muted" id="sAvatarNote" style="margin-top:6px"></div></div>
-            <div id="sPresenterWrap" class="hide"><label class="field" style="margin:0"><span>数字人形象</span><select id="sPresenter"></select></label></div>
+            <div id="sPresenterWrap" class="hide"><label class="field" style="margin:0"><span>数字人形象</span><select id="sPresenter"></select></label>
+              <label class="field" style="margin:8px 0 0"><span>对口型方式</span><select id="sLip"></select></label></div>
           </div>
         </div>
         <div id="sCopy" data-cfg="sCfg"></div>
@@ -400,7 +401,7 @@
         <div class="grid2f">
           <label class="field" style="margin:0"><span>文生视频的工作流</span><input type="text" id="setH3t2v"></label>
           <label class="field" style="margin:0"><span>用图生成视频的工作流（产品图、首帧）</span><input type="text" id="setH3i2v"></label>
-          <label class="field" style="margin:0"><span>数字人对口型的工作流（没有底片时用）</span><input type="text" id="setH3avatar"></label>
+          <label class="field" style="margin:0"><span>H3 对口型的工作流</span><input type="text" id="setH3avatar"></label>
           <label class="field" style="margin:0"><span>生成数字人底片的工作流（要无字幕版）</span><input type="text" id="setH3clip"></label>
           <label class="field" style="margin:0"><span>清晰度</span><select id="setH3Res"><option value="768">768p（推荐）</option><option value="480">480p（快、便宜）</option></select></label>
           <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPH3"></label>
@@ -408,13 +409,9 @@
           <label class="field" style="margin:0"><span>首帧单价（元/张，只用来估算）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
           <label class="field" style="margin:0"><span>复刻声音用的配音模型（百炼）</span><input type="text" id="setClone"></label>
         </div>
-        <h3 style="margin-top:18px">数字人改口型（用底片出片时）</h3>
-        <p class="hint">形象有审核通过的底片时，出片只改嘴型。默认用开源的 LatentSync（走 WaveSpeed 接口，约 0.01 美元/秒，Key 在 wavespeed.ai → API Keys 里创建）；也可以换成阿里百炼 VideoRetalk（用上面的百炼 Key，0.08 元/秒，新用户有免费额度）。</p>
-        <div class="grid2f">
-          <label class="field" style="margin:0"><span>改口型用哪个</span><select id="setLipEngine"></select></label>
-          <label class="field" style="margin:0"><span>改口型单价（元/秒，只用来估算）</span><input type="number" step="0.001" min="0" id="setPLip"></label>
-        </div>
-        <label class="field" style="margin-top:10px"><span>WaveSpeed Key</span><div class="row"><input type="password" id="setWavespeed" placeholder="粘贴 Key（不用加 Bearer）"><button class="btn" id="btnClearWavespeed">清除</button></div></label>
+        <h3 style="margin-top:18px">数字人对口型</h3>
+        <p class="hint">数字人出镜的句子要把嘴型对上配音。下面是能用的几种方式，选一个当默认；出片时可以单条换，做好的视频也能在「更多 → 换对口型方式再出一版」里换一种，同一条视频对比效果、用时和花费。</p>
+        <table class="plain liptable"><thead><tr><th>默认</th><th>方式</th><th>要用</th><th>单价（元/秒）</th></tr></thead><tbody id="setLipRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
       <div class="panel keytest"><h3>视频合成</h3>
         <div class="grid2f">

@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.7.0';
+const APP_VERSION = '3.8.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -39,7 +39,7 @@ async function api(method, url, body) {
 }
 // ---------- 报错说人话：技术细节记下来（反馈时自动带上），界面上只说怎么办 ----------
 const RECENT_ERR = [];
-const TECH = /（\d{3}）|\(\d{3}\)|接口|工作流|令牌|Key|key|HTTP|fetch failed|ECONN|socket|timeout|Bearer|AutoDL|百炼|MiniMax|WaveSpeed|VideoRetalk|DashScope|qwen|InvalidParameter|Workspace|ffmpeg|FFmpeg|Error:/;
+const TECH = /（\d{3}）|\(\d{3}\)|接口|工作流|令牌|Key|key|HTTP|fetch failed|ECONN|socket|timeout|Bearer|AutoDL|百炼|MiniMax|VideoRetalk|Retalk|LivePortrait|DashScope|qwen|InvalidParameter|Workspace|ffmpeg|FFmpeg|Error:/;
 function friendly(msg) {
   const m = String(msg || '');
   if (!TECH.test(m)) return m;
@@ -47,6 +47,7 @@ function friendly(msg) {
   if (/还没填 AutoDL 的令牌/.test(m)) return '提交时系统设置里还没填 AI 视频（AutoDL）令牌，这次没发出去、也没扣费。填好令牌后删掉重新生成';
   if (/还没填 MiniMax/.test(m)) return '系统设置里还没填 MiniMax Key，这一步没法做';
   if (/要先填阿里百炼 Key/.test(m)) return m;
+  if (/没通过 LivePortrait 的检测|对口型用「.*」，但系统设置里还没填|WaveSpeed 对口型已经去掉了/.test(m)) return m.replace(/^数字人对口型失败（[^）]*）：/, '');
   if (/（40[13]）|\(40[13]\)|Key|令牌|权限|access denied|Unauthorized|Invalid API/i.test(m)) return 'AI 服务的账号或权限有问题，请联系管理员检查系统设置';
   if (/（429）|Throttling|余额|欠费|quota|Arrearage|insufficient/i.test(m)) return 'AI 服务繁忙或额度不够了，请稍后再试；一直这样请联系管理员';
   if (/timeout|fetch failed|ECONN|socket|网络/i.test(m)) return '网络不稳定，请检查网络后重试';
@@ -116,7 +117,7 @@ function renderAll() {
   const po = S.presenters.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('') || '<option value="">还没有形象，先去「数字人」添加</option>';
   for (const id of ['bPresenter', 'sPresenter']) { const el = $('#' + id), keep = el.value; el.innerHTML = po; if (keep && S.presenters.some(p => p.id === keep)) el.value = keep; }
   $('#nPend').textContent = S.pendingData || '';
-  renderVoices(); renderPeople(); renderAvatarNote();
+  renderVoices(); renderPeople(); renderLipSelect(); renderAvatarNote();
   $('#accPlat').innerHTML = Object.entries(S.plats).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   renderPackOpts(); renderDesignPresets(); renderBatchCfg(); renderVideos(); renderProducts(); renderAccounts(); renderAssets(); renderSettings();
 }
@@ -244,13 +245,24 @@ $('#bCount').addEventListener('segchange', renderBatchCfg);
 $('#bAvatar').addEventListener('segchange', renderBatchCfg);
 $('#sAvatar').addEventListener('segchange', () => { renderAvatarNote(); if (SD.segments.length) { if (segVal('sAvatar') === 'full' || SD.planNote?.startsWith('纯数字人')) assignShots(); else renderShots(); } });
 // 换了数字人形象：配音换成这个形象绑定的默认音色
+$('#sLip').onchange = () => { renderAvatarNote(); if (SD.segments.length) renderShots(); };
 $('#sPresenter').onchange = () => { const pr = S.presenters.find(p => p.id === $('#sPresenter').value); if (pr?.voice && segVal('sAvatar') !== 'none' && voiceById(pr.voice)) { $('#sVoice').value = pr.voice; toast(`配音换成了这个形象的默认音色：${voiceById(pr.voice).name}`); } renderAvatarNote(); if (SD.segments.length) renderShots(); };
 const avatarSecs = () => { const m = segVal('sAvatar'); return Math.round(SD.segments.filter(s => isAv(s, m)).reduce((a, s) => a + segSecs(s), 0)); };
-// 数字人这部分要花多少钱、等多久：形象有能用的底片且填了改口型的 Key → 底片改口型；否则用照片现生成
+// 对口型方式：出片页的选择（空 = 按系统设置）
+const lipPick = () => $('#sLip')?.value || S.config.lipEngine;
+function renderLipSelect() {
+  const sel = $('#sLip'); if (!sel) return; const cur = sel.value, E = S.config.lipEngines || {};
+  sel.innerHTML = `<option value="">按系统设置（${esc(E[S.config.lipEngine]?.short || '')}）</option>` + Object.entries(E).map(([k, e]) => `<option value="${k}">${esc(e.name)} · ${e.price} 元/秒${e.ready ? '' : '（没填' + esc(e.keyName) + '）'}</option>`).join('');
+  sel.value = E[cur] ? cur : '';
+}
+// 数字人这部分要花多少钱、等多久：Retalk 要形象有审核过的底片，没有就改用照片生成
 function avatarCost(pid, secs) {
-  const lipKey = S.config.lipEngine === 'retalk' ? S.config.hasKey : S.config.hasWavespeed, anyKey = S.config.hasKey || S.config.hasAutodl;
-  const n = pid && (lipKey || !anyKey) ? presenterClips(pid, 'ok').length : 0;
-  return n ? `数字人出镜约 ${secs} 秒，一般几分钟` : `数字人出镜约 ${secs} 秒，要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟`;
+  const E = S.config.lipEngines || {}; let id = lipPick();
+  let fb = '';
+  if (E[id]?.kind === 'clip' && !(pid && presenterClips(pid, 'ok').length)) { const to = S.config.hasAutodl ? 'h3_480' : 'liveportrait'; fb = `（这个形象没有审核过的底片，${E[id].short} 用不了，会改用 ${E[to]?.short}）`; id = to; }
+  const e = E[id] || {}, money = (secs * (e.price || 0)).toFixed(2);
+  const wait = id.startsWith('h3_') ? `要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟` : '一般要几分钟';
+  return `数字人出镜约 ${secs} 秒，用 ${esc(e.short || '')} 对口型约 ${money} 元，${wait}${fb}`;
 }
 function renderAvatarNote() {
   const m = segVal('sAvatar'), secs = avatarSecs();
@@ -647,7 +659,7 @@ $('#sRender').onclick = async () => {
   const reds = allReds();
   if (reds.length && !$('#sRiskOk')?.checked) return toast('有高风险提醒，请先勾选确认，或回到第 1 步改文案');
   try {
-    const j = await api('POST', '/api/render', { pack: packOf('#sPack'), title: $('#sTitle').value, topicId: SD.topicId || null, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, avatarMode: segVal('sAvatar'), presenterId: $('#sPresenter').value, mode: CSg.mode, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
+    const j = await api('POST', '/api/render', { pack: packOf('#sPack'), title: $('#sTitle').value, topicId: SD.topicId || null, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, avatarMode: segVal('sAvatar'), presenterId: $('#sPresenter').value, lipEngine: segVal('sAvatar') !== 'none' ? $('#sLip').value || null : null, mode: CSg.mode, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
     SD.jobId = j.id; toast('已开始合成'); pollSingle();
   } catch (e) { toast(e.message, 5000); }
 };
@@ -679,7 +691,7 @@ function renderVideos() {
     return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}${(j.notes || []).map(n => `<div class="small" style="color:var(--amber)">${esc(n)}</div>`).join('')}
       ${j.status === 'done' ? videoExtra(j) + jyHtml(j) : ''}
       ${j.status === 'done' ? `<div class="vacts"><a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.publish ? `<button class="btn tiny" data-pub="${j.id}">改发布信息</button>` : `<button class="btn tiny primary" data-goplan="${j.id}">${j.schedule ? '看排期' : '排期发布'}</button>`}
-        <details class="more"><summary class="btn tiny">更多</summary><div class="morebox">${j.cover ? `<a href="/outputs/${encodeURIComponent(j.cover)}?dl=1">下载封面</a>` : ''}<button data-coveredit="${j.id}">换封面</button>${!j.jy?.status || ['cancelled', 'reverted'].includes(j.jy.status) ? `<button data-jy="${j.id}">到剪映精修</button>` : ''}<button data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button><button class="danger" data-deljob="${j.id}">删除</button></div></details></div>`
+        <details class="more"><summary class="btn tiny">更多</summary><div class="morebox">${j.cover ? `<a href="/outputs/${encodeURIComponent(j.cover)}?dl=1">下载封面</a>` : ''}<button data-coveredit="${j.id}">换封面</button>${!j.jy?.status || ['cancelled', 'reverted'].includes(j.jy.status) ? `<button data-jy="${j.id}">到剪映精修</button>` : ''}<button data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>${j.avatarMode && j.avatarMode !== 'none' ? `<button data-lipopen="${j.id}">换对口型方式再出一版</button>` : ''}<button class="danger" data-deljob="${j.id}">删除</button></div></details></div>`
       : `<div class="vacts"><button class="btn tiny" data-deljob="${j.id}">删除</button></div>`}</div>`;
   }).join('') : '<div class="empty" style="grid-column:1/-1">还没有成片。去「批量制作」或「制作视频」出第一条。</div>';
   if (S.jobs.some(j => ['queued', 'running', 'avatar'].includes(j.status)) && !VOPEN.id) { clearTimeout(renderVideos._t); renderVideos._t = setTimeout(async () => { const s = await api('GET', '/api/state'); S.jobs = s.jobs; renderVideos(); }, 1500); }
@@ -1027,20 +1039,19 @@ function renderSettings() {
   $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
   $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3clip').value = c.h3.clip || ''; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
   $('#setFrameModel').value = c.frameModel || 'MiniMax-H3-Image'; $('#setPFrame').value = c.prices.frame;
-  $('#setLipEngine').innerHTML = Object.entries(c.lipEngines || {}).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''); $('#setLipEngine').value = c.lipEngine; $('#setPLip').value = c.prices.lipPerSec;
-  $('#setWavespeed').value = ''; $('#setWavespeed').placeholder = c.wavespeedKey || '粘贴 Key（不用加 Bearer）';
+  const LIPHOW = { retalk: '形象的底片，只改嘴，画面最自然', liveportrait: '形象照，让照片说话', h3_480: '形象照，H3 重新生成整段', h3_768: '形象照，H3 重新生成整段，更清楚' };
+  $('#setLipRows').innerHTML = Object.entries(c.lipEngines || {}).map(([k, e]) => `<tr><td><input type="radio" name="setLip" value="${k}" ${k === c.lipEngine ? 'checked' : ''} aria-label="设为默认"></td><td><b>${esc(e.short)}</b><div class="small muted">${esc(LIPHOW[k] || '')}</div></td><td class="small">${esc(e.keyName)}${e.ready ? ' <span class="flag g">已填</span>' : ' <span class="flag a">没填</span>'}</td><td><input type="number" step="0.001" min="0" data-lipprice="${k}" value="${e.price}" style="width:90px"></td></tr>`).join('');
   $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
   $('#fbCount').textContent = S.feedbackCount ? `员工一共提了 ${S.feedbackCount} 条` : '还没有反馈';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
 }
 async function saveCfg() {
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value, lipPerSec: $('#setPLip').value }, lipEngine: $('#setLipEngine').value, wavespeedKey: $('#setWavespeed').value, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value, clip: $('#setH3clip').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, lipEngine: $('[name=setLip]:checked')?.value, lipPrices: Object.fromEntries($$('[data-lipprice]').map(i => [i.dataset.lipprice, i.value])), autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value, clip: $('#setH3clip').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
 $('#btnClearKey').onclick = async () => { if (!confirm('清除 API Key？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
 $('#btnClearMinimax').onclick = async () => { if (!confirm('清除 MiniMax Key？')) return; await api('POST', '/api/config', { clearMinimax: true }); refresh(); };
-$('#btnClearWavespeed').onclick = async () => { if (!confirm('清除 WaveSpeed Key？')) return; await api('POST', '/api/config', { clearWavespeed: true }); refresh(); };
 $('#btnClearAutodl').onclick = async () => { if (!confirm('清除 AutoDL 令牌？')) return; await api('POST', '/api/config', { clearAutodl: true }); refresh(); };
 $('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案接口正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
 $('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); $('#testOut').textContent = '配音接口正常'; } catch (e) { $('#testOut').textContent = e.message; } };
@@ -1228,6 +1239,17 @@ document.addEventListener('click', e => { if (e.target.closest('#bPrefOff')) { B
    ========================================================= */
 const MFIELDS = [['plays', '播放量'], ['finish', '完播率 %'], ['likes', '点赞'], ['comments', '评论'], ['shares', '分享'], ['follows', '涨粉'], ['leads', '私信/线索'], ['clicks', '商品点击'], ['orders', '成交订单']];
 let VOPEN = { id: null, kind: null };
+const mmss = s => s >= 60 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${s} 秒`;
+// 对口型这一步的账：方式、数字人秒数、等了多久、花了多少
+function lipLine(j) {
+  const L = j.lipStats; if (!L) return '';
+  const names = L.engines.map(k => S.config.lipEngines?.[k]?.short || k).join(' + ');
+  const parts = [`数字人 ${L.secs} 秒`];
+  if (L.waitSec) parts.push(`等了 ${mmss(L.waitSec)}${L.pieces > 1 ? `（${L.pieces} 段）` : ''}`);
+  if (L.cached === L.pieces) parts.push('用的之前生成过的，没花钱');
+  else if (!L.mock) parts.push(`约 ${L.cost.toFixed(2)} 元`);
+  return `<div class="small muted">对口型：${esc(names)} · ${parts.join(' · ')}</div>`;
+}
 function videoExtra(j) {
   const pub = j.publish ? `<div class="small" style="color:var(--pine)">已发布 ${new Date(j.publish.at).toLocaleDateString('zh-CN')}${j.publish.link || j.publish.itemId ? ' · 已登记链接' : ''}</div>`
     : j.schedule ? `<div class="small" style="color:${j.schedule.at <= Date.now() ? 'var(--seal)' : 'var(--muted)'}">${j.schedule.at <= Date.now() ? '到点该发了' : '排在 ' + dayLabel(j.schedule.at) + ' ' + new Date(j.schedule.at).toTimeString().slice(0, 5)} · ${esc(accName(j.schedule.account || j.account))}</div>` : '';
@@ -1240,9 +1262,21 @@ function videoExtra(j) {
     <label class="field" style="margin:0 0 6px"><span>发布日期</span><input type="date" data-pat value="${new Date(j.publish?.at || Date.now()).toISOString().slice(0, 10)}"></label>
     <div class="row"><button class="btn tiny primary" data-psave="${j.id}">保存</button>${j.publish ? `<button class="btn tiny" data-pclear="${j.id}">取消登记</button>` : ''}</div></div>`;
   if (VOPEN.id === j.id && VOPEN.kind === 'met') form = `<div class="script-box" style="margin-top:8px"><div class="grid2f" style="gap:6px">${MFIELDS.map(([k, n]) => `<label class="field" style="margin:0"><span>${n}</span><input type="number" data-mk="${k}" value="${j.metrics?.[k] ?? ''}" min="0" step="any"></label>`).join('')}</div><div class="row" style="margin-top:8px"><button class="btn tiny primary" data-msave="${j.id}">保存数据</button></div></div>`;
-  return topicLine + pub + met + form;
+  if (VOPEN.id === j.id && VOPEN.kind === 'lip') {
+    const used = j.lipStats?.engines || [];
+    form = `<div class="script-box" style="margin-top:8px"><div class="small" style="margin-bottom:6px">同样的文案、配音和画面，只换对口型方式，再出一条新视频：</div><div class="row" style="flex-wrap:wrap;gap:6px">${Object.entries(S.config.lipEngines || {}).map(([k, e]) => `<button class="btn tiny${used.includes(k) ? '' : ' primary'}" data-relip="${j.id}" data-eng="${k}" ${e.ready || !(S.config.hasKey || S.config.hasAutodl) ? '' : 'disabled title="系统设置里还没填' + esc(e.keyName) + '"'}>${esc(e.short)} · ${e.price} 元/秒${used.includes(k) ? '（这条用的）' : ''}</button>`).join('')}</div></div>`;
+  }
+  return topicLine + lipLine(j) + pub + met + form;
 }
 $('#page-videos').addEventListener('click', async e => {
+  const lb = e.target.closest('[data-lipopen],[data-relip]');
+  if (lb) {
+    if (lb.dataset.lipopen) { VOPEN = VOPEN.id === lb.dataset.lipopen && VOPEN.kind === 'lip' ? {} : { id: lb.dataset.lipopen, kind: 'lip' }; return renderVideos(); }
+    lb.disabled = true;
+    try { await api('POST', '/api/jobs/relip', { id: lb.dataset.relip, engine: lb.dataset.eng }); VOPEN = {}; toast('新的一版已经开始做了，在列表最前面'); await refresh(); }
+    catch (err) { toast(friendly(err.message), 5000); lb.disabled = false; }
+    return;
+  }
   const b = e.target.closest('[data-pub],[data-met],[data-psave],[data-pclear],[data-msave]'); if (!b) return;
   const card = b.closest('.vcard');
   try {

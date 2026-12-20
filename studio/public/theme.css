@@ -199,3 +199,4 @@ table.batch tr.detail td{background:#FAFBFC}
 .qc{font-size:12.5px;line-height:1.6;padding:6px 10px;border-radius:8px;background:#F2F5F9;color:#4B5767;margin-top:6px}
 .qc.bad{background:var(--seal-soft);color:var(--seal)}
 .qc.ok{background:var(--green-soft);color:#3F7A12}
+.liptable{margin-top:6px} .liptable td{vertical-align:middle} .liptable td:first-child,.liptable th:first-child{width:48px;text-align:center}

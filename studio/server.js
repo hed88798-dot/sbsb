@@ -18,12 +18,11 @@ import { RULES } from './lib/compliance.js';
 import { version as ffVersion, run } from './lib/ff.js';
 import * as plan from './lib/plan.js';
 import * as scene from './lib/scene.js';
-import * as avatar from './lib/avatar.js';
 import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.7.0';
+export const VERSION = '3.8.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -59,11 +58,12 @@ config.h3Resolution = config.h3Resolution || '768';
 config.autodlToken = config.autodlToken || '';
 config.minimaxKey = config.minimaxKey || '';
 config.frameModel = config.frameModel || 'MiniMax-H3-Image'; // 画首帧：MiniMax 官方图片模型
-config.lipEngine = lipsync.ENGINES[config.lipEngine] ? config.lipEngine : 'latentsync'; // 数字人改口型的引擎
-config.wavespeedKey = config.wavespeedKey || '';
+config.lipEngine = lipsync.engineOf(config.lipEngine); // 数字人对口型的方式（WaveSpeed 已去掉，老设置自动改成 Retalk）
+delete config.wavespeedKey;
 config.companyName = config.companyName || '诺邦生物';
 if (config.showApproval === undefined) config.showApproval = true; // 带货视频角落显示产品批准文号（可在设置里关）
-config.prices.lipPerSec = config.prices.lipPerSec ?? 0.072; // 开源 LatentSync（WaveSpeed）约 0.01 美元/秒；百炼 VideoRetalk 0.08 元/秒
+delete config.prices.lipPerSec;
+config.prices.lip = Object.fromEntries(Object.entries(lipsync.ENGINES).map(([k, e]) => [k, Number.isFinite(Number(config.prices.lip?.[k])) ? Number(config.prices.lip[k]) : e.price])); // 各对口型方式的单价（元/秒），只用来估算
 config.voice = normId(config.voice || 'Cherry');
 let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
 let presenters = load('presenters', []); // 数字人形象
@@ -103,7 +103,7 @@ jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error =
 save('jobs', jobs);
 
 const mask = k => k ? '已填写（' + k.slice(0, 5) + '…' + k.slice(-4) + '）' : '';
-const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, showApproval: config.showApproval !== false, companyName: config.companyName, wavespeedKey: mask(config.wavespeedKey), hasWavespeed: !!config.wavespeedKey, lipEngines: lipsync.ENGINES, h3Defaults: h3.DEFAULT_WORKFLOWS });
+const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, showApproval: config.showApproval !== false, companyName: config.companyName, lipEngines: Object.fromEntries(Object.entries(lipsync.ENGINES).map(([k, e]) => [k, { name: e.name, short: e.short, kind: e.kind, keyName: e.keyName, price: lipsync.priceOf(config, k), ready: lipsync.hasKey(config, k) }])), h3Defaults: h3.DEFAULT_WORKFLOWS });
 
 // ---------- 小工具 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
@@ -349,6 +349,7 @@ function createJob(body) {
   const job = { id: newId('j'), title: String(body.title || '').trim().slice(0, 40) || autoTitle(product, body.nature || 'daihuo'), topicId: topics.some(t => t.id === body.topicId) ? body.topicId : null, productId: body.productId || null, nature: body.nature || 'daihuo',
     account: body.account || null, batchId: body.batchId || null, voice: normId(body.voice || config.voice), segments, paragraphs, script,
     mode: body.mode || null, avatarMode: ['mix', 'full', 'ends'].includes(body.avatarMode) ? body.avatarMode : 'none', presenterId: body.presenterId || null,
+    lipEngine: lipsync.ENGINES[body.lipEngine] ? body.lipEngine : null,
     shotSet: plan.shotSetOf(segments, materials), status: 'queued', progress: 0, step: '排队中', createdAt: Date.now(), mock: !config.apiKey,
     checks: check(script, product, body.nature).filter(c => c.level !== 'ok').map(c => c.title), confirmedRisk: body.confirmedRisk || null,
     review: null, pack: normPack(body.pack) };
@@ -398,34 +399,42 @@ async function pollAvatars() {
         for (const p of job.avatar.pieces) {
           const out = path.join(AVATAR_DIR, p.key + '.mp4');
           if (p.status !== 'done' && fs.existsSync(out)) { p.status = 'done'; p.cached = true; continue; } // 同样的形象 + 同样的配音生成过，直接用
+          const parts = { ...p, audioAbs: path.join(dir, p.audio), ...(p.mode === 'clip' ? { baseAbs: path.join(dir, p.base) } : { imageAbs: path.join(AVATAR_DIR, pr.image) }) };
           if (p.status === 'running') {
-            const r = p.mode === 'clip'
-              ? await lipsync.check({ ...config, lipEngine: p.engine }, { ...p, baseAbs: path.join(dir, p.base), audioAbs: path.join(dir, p.audio) }, out)
-              : await avatar.check(config, { ...p, imageAbs: path.join(AVATAR_DIR, pr.image), audioAbs: path.join(dir, p.audio) }, out);
-            if (r.status === 'SUCCEEDED') p.status = 'done';
-            else if (r.error) { p.status = 'failed'; throw new Error((p.mode === 'clip' ? '数字人改口型失败：' : '数字人生成失败：') + r.error); }
+            const r = await lipsync.check(config, { ...parts, taskId: p.mode === 'photo' && !p.engine && !p.taskId.startsWith('mock_') ? 'h3_' + p.taskId : p.taskId }, out);
+            if (r.status === 'SUCCEEDED') Object.assign(p, { status: 'done', doneAt: Date.now() });
+            else if (r.error) { p.status = 'failed'; throw new Error(`数字人对口型失败（${lipsync.ENGINES[lipsync.engineOf(p.engine || 'h3_480')].short}）：${r.error}`); }
             else if (Date.now() - p.submittedAt > 23 * 3600000) throw new Error('数字人超过 23 小时没生成好');
           }
         }
         const running = jobs.some(j => j.status === 'avatar' && j.avatar.pieces.some(p => p.status === 'running'));
         const next = job.avatar.pieces.find(p => p.status === 'new');
         if (next && !running) {
-          const r = next.mode === 'clip'
-            ? await lipsync.submit({ ...config, lipEngine: next.engine }, { baseVideo: path.join(dir, next.base), audioFile: path.join(dir, next.audio) })
-            : await avatar.submit(config, { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio), resolution: config.avatarResolution || '480P' });
-          Object.assign(next, { status: 'running', taskId: r.taskId, submittedAt: Date.now() });
-          if (!r.mock) job.avatarCost = (job.avatarCost || 0) + Math.ceil(next.dur) * (next.mode === 'clip' ? config.prices.lipPerSec : config.prices.h3PerSec);
+          const eng = next.engine || (next.mode === 'clip' ? 'retalk' : 'h3_480');
+          const r = await lipsync.submit(config, eng, next.mode === 'clip' ? { baseVideo: path.join(dir, next.base), audioFile: path.join(dir, next.audio) } : { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio) });
+          Object.assign(next, { status: 'running', taskId: r.taskId, submittedAt: Date.now(), engine: eng, cost: r.mock ? 0 : Math.ceil(next.dur) * lipsync.priceOf(config, eng) });
+          job.avatarCost = (job.avatarCost || 0) + next.cost;
         }
         const done = job.avatar.pieces.filter(p => p.status === 'done').length;
-        job.step = job.avatar.pieces.some(p => p.mode === 'clip') ? `数字人改口型中（${done}/${job.avatar.pieces.length} 段）` : `数字人生成中（${done}/${job.avatar.pieces.length} 段，每段要几分钟）`;
-        if (done === job.avatar.pieces.length) Object.assign(job, { status: 'queued', step: '数字人好了，排队合成' });
+        const en = lipsync.ENGINES[lipsync.engineOf(job.avatar.pieces[0]?.engine || job.lipUsed)];
+        job.step = `数字人对口型中（${en.short}，${done}/${job.avatar.pieces.length} 段，每段要几分钟）`;
+        if (done === job.avatar.pieces.length) Object.assign(job, { status: 'queued', step: '数字人好了，排队合成', lipStats: lipStatsOf(job) });
       } catch (e) { Object.assign(job, { status: 'failed', error: e.message }); }
     }
     save('jobs', jobs);
   } finally { avBusy = false; }
   pump();
 }
-setInterval(() => { if (jobs.some(j => j.status === 'avatar')) pollAvatars(); }, config.apiKey || config.autodlToken || config.wavespeedKey ? 10000 : 4000);
+setInterval(() => { if (jobs.some(j => j.status === 'avatar')) pollAvatars(); }, config.apiKey || config.autodlToken ? 10000 : 4000);
+// 对口型这一步的账：用的哪种方式、配音多少秒、每段从提交到拿到视频用了多久、一共等了多久、花了多少钱（用过的缓存不算）
+function lipStatsOf(job) {
+  const ps = job.avatar.pieces, run = ps.filter(p => p.submittedAt && p.doneAt);
+  const engines = [...new Set(ps.map(p => lipsync.engineOf(p.engine || (p.mode === 'clip' ? 'retalk' : 'h3_480'))))];
+  return { engines, secs: Math.round(ps.reduce((a, p) => a + (p.dur || 0), 0) * 10) / 10, pieces: ps.length, cached: ps.filter(p => p.cached).length,
+    runSec: Math.round(run.reduce((a, p) => a + (p.doneAt - p.submittedAt), 0) / 1000),
+    waitSec: run.length ? Math.round((Math.max(...run.map(p => p.doneAt)) - Math.min(...run.map(p => p.submittedAt))) / 1000) : 0,
+    cost: Math.round(ps.reduce((a, p) => a + (p.cost || 0), 0) * 100) / 100, mock: ps.some(p => String(p.taskId || '').startsWith('mock_')) };
+}
 
 // ---------- 数字人资产库：AI 生成的底片要等 H3 生成好，好了进「待审核」 ----------
 const CLIP_SCENES = ['养殖场', '鸡舍里', '猪舍里', '鸭舍里', '办公室', '仓库', '产品展示台', '户外田间'];
@@ -539,18 +548,17 @@ const routes = {
     for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 't2vModel', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
     if (body.voice) next.voice = normId(body.voice);
     if (body.visionModel !== undefined && String(body.visionModel).trim() !== config.visionModel) next.visionWorking = '';
-    if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); const v = n('h3PerSec'); next.prices = { frame: n('frame'), h3PerSec: v, scenePerSec: v, avatarPerSec: v, t2vPerSec: v, lipPerSec: n('lipPerSec') }; }
+    if (body.prices) { const n = k => Math.max(0, Number(body.prices[k] ?? next.prices[k]) || 0); const v = n('h3PerSec'); next.prices = { frame: n('frame'), h3PerSec: v, scenePerSec: v, avatarPerSec: v, t2vPerSec: v, lip: next.prices.lip }; }
     if (body.h3) next.h3 = Object.fromEntries(Object.keys(h3.DEFAULT_WORKFLOWS).map(k => [k, String(body.h3[k] || '').trim() || h3.DEFAULT_WORKFLOWS[k]]));
     if (body.h3Resolution) next.h3Resolution = String(body.h3Resolution).replace(/\D/g, '') === '480' ? '480' : '768';
     if (typeof body.autodlToken === 'string' && body.autodlToken.trim() && !body.autodlToken.startsWith('已填写')) next.autodlToken = body.autodlToken.trim().replace(/^Bearer\s+/i, '');
     if (body.clearAutodl) next.autodlToken = '';
     if (typeof body.minimaxKey === 'string' && body.minimaxKey.trim() && !body.minimaxKey.startsWith('已填写')) next.minimaxKey = body.minimaxKey.trim().replace(/^Bearer\s+/i, '');
     if (body.clearMinimax) next.minimaxKey = '';
-    if (typeof body.wavespeedKey === 'string' && body.wavespeedKey.trim() && !body.wavespeedKey.startsWith('已填写')) next.wavespeedKey = body.wavespeedKey.trim().replace(/^Bearer\s+/i, '');
-    if (body.clearWavespeed) next.wavespeedKey = '';
     if (typeof body.showApproval === 'boolean') next.showApproval = body.showApproval;
     if (typeof body.companyName === 'string' && body.companyName.trim()) next.companyName = body.companyName.trim().slice(0, 20);
     if (body.lipEngine && lipsync.ENGINES[body.lipEngine]) next.lipEngine = body.lipEngine;
+    if (body.lipPrices && typeof body.lipPrices === 'object') next.prices = { ...next.prices, lip: Object.fromEntries(Object.keys(lipsync.ENGINES).map(k => [k, Number.isFinite(Number(body.lipPrices[k])) && body.lipPrices[k] !== '' ? Math.max(0, Number(body.lipPrices[k])) : lipsync.priceOf(next, k)])) };
     if (typeof body.jyDraftDir === 'string') next.jyDraftDir = body.jyDraftDir.trim();
     if (typeof body.jyExportDir === 'string') next.jyExportDir = body.jyExportDir.trim();
     if (body.frameModel) next.frameModel = ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'].includes(body.frameModel) ? body.frameModel : 'MiniMax-H3-Image';
@@ -1178,6 +1186,14 @@ const routes = {
     const segs = (body.segments || []).filter(s => String(s.text || '').trim());
     if (!segs.length) throw new Error('没有要合成的文案');
     return createJob(body);
+  },
+  // 同一条视频换一种对口型方式再出一版，方便对比效果、用时和花费
+  'POST /api/jobs/relip': async body => {
+    const old = jobs.find(j => j.id === body.id); if (!old) throw new Error('这条视频已经不在了');
+    if (!lipsync.ENGINES[body.engine]) throw new Error('没有这种对口型方式');
+    if (!old.avatarMode || old.avatarMode === 'none') throw new Error('这条视频没有数字人出镜，不用对口型');
+    const j = createJob({ ...old, title: `${old.title.replace(/（(Retalk|LivePortrait|H3 \d+p)）$/, '')}（${lipsync.ENGINES[body.engine].short}）`.slice(0, 40), lipEngine: body.engine, topicId: null, batchId: null, confirmedRisk: old.confirmedRisk });
+    return j;
   },
   'POST /api/render/batch': async body => {
     const items = (body.items || []).filter(it => it.segments?.length);
