@@ -13,7 +13,7 @@
   <aside class="rail">
     <div class="brand">
       <img class="brand-logo" src="/logo-mark.png" alt="">
-      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.5</span></small></div>
+      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.6</span></small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group">制作</div>
@@ -21,8 +21,7 @@
       <button data-page="batch" aria-current="page">批量制作</button>
       <button data-page="topics">选题库 <span class="count" id="nTopics"></span></button>
       <div class="nav-group">成片</div>
-      <button data-page="videos">成片管理 <span class="count" id="nVideos"></span></button>
-      <button data-page="plan">发布排期 <span class="count due" id="nDue"></span></button>
+      <button data-page="videos">成片管理 <span class="count due" id="nDue"></span><span class="count" id="nVideos"></span></button>
       <button data-page="data">数据 <span class="count" id="nPend"></span></button>
       <div class="nav-group">资料库</div>
       <button data-page="products">产品库</button>
@@ -88,6 +87,7 @@
         <button data-step="3"><span class="n">3</span><span class="lbl"><b>配音</b><small>音色，用数字人时默认用形象绑定的</small></span></button>
         <button data-step="4"><span class="n">4</span><span class="lbl"><b>生成与预览</b><small>确认后出片</small></span></button>
       </div>
+      <div class="topictag hide" id="sTopicTag"></div>
       <div class="step active" id="step1">
         <div class="panel cfg-after-modes" id="sCfg" style="margin:16px 0">
           <div class="grid2f">
@@ -129,7 +129,7 @@
       <div class="step" id="step4">
         <div class="two">
           <div class="panel"><h3>出片前确认</h3><div id="sSummary"></div>
-            <label class="field" style="margin-top:12px"><span>视频名称</span><input type="text" id="sTitle"></label>
+            <label class="field" style="margin-top:12px"><span>视频名称（不填自动起名：产品_类型_日期_序号）</span><input type="text" id="sTitle" placeholder="自动起名"></label>
             <div class="packbox" id="sPack"><div class="q" style="margin-top:0">成片包装</div>
             <div class="grid2f" style="gap:10px">
               <label class="field" style="margin:0"><span>背景音乐</span><select data-pk="music"></select></label>
@@ -148,8 +148,20 @@
 
     <!-- ============ 成片 ============ -->
     <section class="page" id="page-videos">
-      <div class="row" style="margin-bottom:14px"><select id="vAccount" style="width:auto"></select><span class="small muted" id="vCount"></span></div>
-      <div class="vgrid" id="vGrid"></div>
+      <div class="spread" style="margin-bottom:16px"><div class="seg-group" id="vTab"><button data-v="list" aria-pressed="true">全部成片</button><button data-v="plan">发布排期 <span class="tabdue" id="nDue2"></span></button></div>
+        <div class="row" id="vListBar"><select id="vAccount" style="width:auto"></select><span class="small muted" id="vCount"></span></div></div>
+      <div id="vListWrap"><div class="vgrid" id="vGrid"></div></div>
+      <div id="vPlanWrap" class="hide">
+      <div class="banner hide" id="planDue" style="margin-bottom:14px"></div>
+      <div class="panel" style="margin-bottom:16px"><h3>一键排期</h3>
+        <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+          <label class="field" style="margin:0"><span>从哪天开始</span><input type="date" id="plFrom"></label>
+          <label class="field" style="margin:0"><span>发布时间点</span><input type="text" id="plTimes" value="12:00, 18:30" style="width:160px"></label>
+          <label class="field" style="margin:0"><span>每个账号每天</span><select id="plPer"><option value="1">1 条</option><option value="2" selected>2 条</option><option value="3">3 条</option></select></label>
+          <button class="btn primary" id="plAuto">把没排期的成片排上</button><span class="small muted" id="plAutoMsg"></span>
+        </div></div>
+      <div id="planList"></div>
+      </div>
     </section>
 
     <!-- ============ 数据复盘 ============ -->
@@ -240,17 +252,6 @@
     </section>
 
     <!-- ============ 发布排期 ============ -->
-    <section class="page" id="page-plan">
-      <div class="banner hide" id="planDue" style="margin-bottom:14px"></div>
-      <div class="panel" style="margin-bottom:16px"><h3>一键排期</h3>
-        <div class="row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
-          <label class="field" style="margin:0"><span>从哪天开始</span><input type="date" id="plFrom"></label>
-          <label class="field" style="margin:0"><span>发布时间点</span><input type="text" id="plTimes" value="12:00, 18:30" style="width:160px"></label>
-          <label class="field" style="margin:0"><span>每个账号每天</span><select id="plPer"><option value="1">1 条</option><option value="2" selected>2 条</option><option value="3">3 条</option></select></label>
-          <button class="btn primary" id="plAuto">把没排期的成片排上</button><span class="small muted" id="plAutoMsg"></span>
-        </div></div>
-      <div id="planList"></div>
-    </section>
 
     <!-- ============ 选题库 ============ -->
     <section class="page" id="page-topics">

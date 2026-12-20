@@ -251,7 +251,9 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
 
 // 封面：从没加字幕的画面里取一帧，写上大字，单独存一张图（发布时上传当封面，不进视频里）
 export async function makeCover(cfg, job, { outName, at, lines, total }) {
-  const dir = path.join(JOBS_DIR, job.id), src = fs.existsSync(path.join(dir, 'video.mp4')) ? 'video.mp4' : null;
+  // 换成剪映版的成片后，封面从剪映版取（剪映里改过的画面才对得上）；否则用系统合成时没加字幕的画面
+  const dir = path.join(JOBS_DIR, job.id), jyOut = job.originalOutput && job.output !== job.originalOutput ? path.join(OUTPUTS, job.output) : null;
+  const src = jyOut && fs.existsSync(jyOut) ? jyOut : fs.existsSync(path.join(dir, 'video.mp4')) ? 'video.mp4' : null;
   if (!src) throw new Error('这条视频的中间文件已经清理了，没法重做封面');
   const T = total || job.duration || 3;
   const t = Number.isFinite(+at) && at !== null && at !== '' ? Math.max(0, Math.min(+at, T - 0.1)) : Math.min(1.2, T / 2);

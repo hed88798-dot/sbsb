@@ -21,7 +21,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.5.0';
+export const VERSION = '3.6.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -302,6 +302,9 @@ async function pump() {
     const r = await renderJob({ ...config, companyName: config.companyName }, job, { product: productById(job.productId), materials, voice: voiceEntry(job.voice), presenter: pr && { ...pr, imageAbs: path.join(AVATAR_DIR, pr.image), clips: clips.filter(c => c.presenterId === pr.id && c.status === 'ok').map(c => ({ ...c, abs: path.join(AVATAR_DIR, c.file) })) } }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
     if (r.waiting) { Object.assign(job, { status: 'avatar', step: '数字人生成中', progress: 45 }); save('jobs', jobs); busy = false; pollAvatars(); return pump(); }
     Object.assign(job, r, { status: 'done', finishedAt: Date.now() });
+    // 选题做成视频了：选题标成做过，记下是哪条
+    const tp = job.topicId && topics.find(t => t.id === job.topicId);
+    if (tp) { tp.status = 'done'; tp.videos = [...(tp.videos || []).filter(v => v.id !== job.id), { id: job.id, title: job.title, at: Date.now() }]; save('topics', topics); }
   } catch (e) {
     job.status = 'failed'; job.error = e.message; console.error(e);
   }
@@ -323,6 +326,14 @@ function pickMusic() {
   const used = id => jobs.filter(j => j.pack?.musicId === id && Date.now() - j.createdAt < 7 * 86400000).length;
   return ok.map(m => [m, used(m.id) + Math.random() * 0.5]).sort((a, b) => a[1] - b[1])[0][0].id;
 }
+// 视频自动命名：产品_类型_月日_序号（没有产品就 类型_月日_序号），单条和批量一样
+const NAT_CN = { kepu: '科普', yinliu: '引流', daihuo: '带货' };
+function autoTitle(product, nature) {
+  const d = new Date(), md = String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  const day0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const seq = jobs.filter(j => j.createdAt >= day0).length + 1;
+  return [product?.short || product?.name, NAT_CN[nature] || '视频', md, String(seq).padStart(2, '0')].filter(Boolean).join('_').replace(/[\\/:*?"<>|\s]+/g, '');
+}
 function createJob(body) {
   const segs = (body.segments || []).filter(s => String(s.text || '').trim());
   if (!segs.length) throw new Error('没有要合成的文案');
@@ -332,7 +343,7 @@ function createJob(body) {
   if (body.avatarMode && body.avatarMode !== 'none' && !presenterById(body.presenterId)) throw new Error('选了数字人出镜，但还没有选数字人形象');
   const paragraphs = body.paragraphs?.length ? body.paragraphs : segments.map(s => ({ role: s.role, text: s.text }));
   const script = segments.map(s => s.text).join('');
-  const job = { id: newId('j'), title: String(body.title || segs[0].text.slice(0, 14)), productId: body.productId || null, nature: body.nature || 'daihuo',
+  const job = { id: newId('j'), title: String(body.title || '').trim().slice(0, 40) || autoTitle(product, body.nature || 'daihuo'), topicId: topics.some(t => t.id === body.topicId) ? body.topicId : null, productId: body.productId || null, nature: body.nature || 'daihuo',
     account: body.account || null, batchId: body.batchId || null, voice: normId(body.voice || config.voice), segments, paragraphs, script,
     mode: body.mode || null, avatarMode: ['mix', 'full', 'ends'].includes(body.avatarMode) ? body.avatarMode : 'none', presenterId: body.presenterId || null,
     shotSet: plan.shotSetOf(segments, materials), status: 'queued', progress: 0, step: '排队中', createdAt: Date.now(), mock: !config.apiKey,
@@ -470,6 +481,8 @@ async function importFromJianying(job, src, { move = false } = {}) {
   else if (job.output !== job.originalOutput) fs.rmSync(path.join(OUTPUTS, job.output), { force: true }); // 再导一次时，上一版剪映成片换掉
   job.output = name; job.duration = Math.round(dur * 10) / 10;
   job.jy = { ...(job.jy || {}), status: 'back', importedAt: Date.now(), source: move ? '手动上传' : src };
+  // 封面跟着换成剪映版的画面（同一时间点、同样的字）
+  if (job.cover) { try { job.cover = await makeCover(config, job, { at: job.pack?.coverAt, lines: job.pack?.coverLines }); job.coverV = Date.now(); } catch {} }
   save('jobs', jobs);
 }
 async function scanJianying() {
@@ -1048,7 +1061,9 @@ const routes = {
     const job = jobs.find(j => j.id === body.id); if (!job?.originalOutput) throw new Error('这条没有剪映版');
     if (job.output !== job.originalOutput) fs.rmSync(path.join(OUTPUTS, job.output), { force: true });
     job.output = job.originalOutput; delete job.originalOutput; job.duration = Math.round((await (await import('./lib/ff.js')).duration(config, path.join(OUTPUTS, job.output))) * 10) / 10;
-    job.jy = { ...(job.jy || {}), status: 'reverted' }; save('jobs', jobs); return { ok: true };
+    job.jy = { ...(job.jy || {}), status: 'reverted' };
+    if (job.cover) { try { job.cover = await makeCover(config, job, { at: job.pack?.coverAt, lines: job.pack?.coverLines }); job.coverV = Date.now(); } catch {} }
+    save('jobs', jobs); return { ok: true };
   },
   'POST /api/jianying/scan': async () => ({ n: await scanJianying() }),
   'POST /api/check/ai': async body => ai.reviewCompliance(config, { text: String(body.text || '').slice(0, 3000), product: productById(body.productId), nature: body.nature }),
@@ -1111,7 +1126,7 @@ const routes = {
     const items = (body.items || []).filter(it => it.segments?.length);
     if (!items.length) throw new Error('没有勾选要合成的视频');
     const batchId = newId('b');
-    const created = items.map((it, k) => createJob({ ...it, confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, pack: Array.isArray(it.flowerWords) ? { ...(body.pack || {}), flowerWords: it.flowerWords } : body.pack, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
+    const created = items.map((it, k) => createJob({ ...it, confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: '', pack: Array.isArray(it.flowerWords) ? { ...(body.pack || {}), flowerWords: it.flowerWords } : body.pack, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
     return { batchId, count: created.length };
   },
   'POST /api/batch': async body => {
@@ -1310,7 +1325,7 @@ const server = http.createServer(async (req, res) => {
         if (info.duration < 3) throw new Error('底片太短了，至少要 3 秒，建议 10–30 秒');
         if (Math.min(info.width, info.height) < 480) throw new Error('底片清晰度太低，短边至少 480 像素，建议 720p 以上');
         const c = { id, presenterId: pr.id, file, ...info, name: String(q.get('name') || '').replace(/\.[^.]+$/, '') || '实拍底片', scene: '', pose: '', action: '讲解', shotSize: '', uses: ['开头', '痛点', '知识点', '结尾'], productId: null,
-          source: '真人实拍', status: 'review', createdAt: Date.now(), consentAt: Date.now() };
+          source: '真人实拍', status: 'ok', createdAt: Date.now(), consentAt: Date.now() }; // 自己拍的直接能用，AI 生成的才要审
         clips.push(c); save('clips', clips); return sendJson(res, 200, c);
       } catch (e) { fs.rmSync(path.join(AVATAR_DIR, file), { force: true }); return sendJson(res, 400, { error: e.message }); }
     }
