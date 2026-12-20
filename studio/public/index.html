@@ -6,13 +6,14 @@
 <title>诺邦生物 · 短视频工作台</title>
 <link rel="stylesheet" href="/v4.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <div class="app">
   <aside class="rail">
     <div class="brand">
       <img class="brand-logo" src="/logo-mark.png" alt="">
-      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.2</span></small></div>
+      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.3</span></small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group">制作</div>
@@ -180,6 +181,15 @@
           <div class="row"><button class="btn primary" id="cRec">开始录音</button><button class="btn" id="cUpload">上传录音文件</button><span class="small muted" id="cMsg"></span></div>
           <input type="file" id="cFile" accept="audio/*,video/*" class="hide">
         </div>
+        <div class="panel" id="designPanel"><h3>描述一个声音，AI 生成</h3>
+          <div class="presets" id="dPresets"></div>
+          <div class="grid2f" style="margin-top:12px"><label class="field" style="margin:0"><span>名字</span><input type="text" id="dName" placeholder="例如：河南农村大叔"></label>
+            <label class="field" style="margin:0"><span>性别</span><select id="dGender"><option>男</option><option>女</option></select></label></div>
+          <label class="field" style="margin-top:10px"><span>声音是什么样的（年纪、嗓音、口音、语速、性格）</span><textarea class="plain" rows="3" id="dPrompt" placeholder="例如：五十岁左右的河南农村男人，嗓音浑厚、略带沙哑，说话带明显的河南口音，语速偏慢，朴实实在"></textarea></label>
+          <label class="field"><span>试听用的一句话</span><input type="text" id="dPreview" value="养殖的朋友们注意了，这几天天气变化大，有三件事今天就得做。"></label>
+          <div class="row"><button class="btn primary" id="dGo">生成这个声音</button><span class="small muted" id="dMsg"></span></div>
+          <audio id="dAudio" controls class="hide" style="margin-top:10px;width:100%"></audio>
+        </div>
         <div class="panel" id="addSysVoice"><h3>添加其它系统音色</h3>
           <p class="hint">百炼还有很多系统音色（比如 qwen-audio、CosyVoice 系列）。在百炼控制台的音色列表里找到模型名和音色名，填在这里就能用。</p>
           <label class="field"><span>模型</span><input type="text" id="aModel" placeholder="例如：qwen-audio-3.1-tts-flash"></label>
@@ -223,10 +233,7 @@
           <button class="btn primary" id="prUpload">选择照片</button><span class="small muted" id="prMsg"></span>
           <input type="file" id="prFile" accept="image/*" class="hide">
         </div>
-        <div class="panel"><h3>注意事项</h3><ul class="small" style="padding-left:18px;margin:0;line-height:1.9">
-          <li>底片要人正对镜头、脸清楚、嘴不被挡住、镜头不晃，10–30 秒最好。</li>
-          <li>真人实拍的形象和底片，必须有本人的书面授权。</li>
-          <li>数字人可以讲养殖知识、介绍产品，不能以兽医、专家身份推荐或证明效果，不要穿白大褂。</li></ul></div>
+
       </div>
     </section>
 
@@ -351,11 +358,6 @@
     <!-- ============ 设置 ============ -->
     <section class="page" id="page-settings">
       <div class="panel" style="margin-bottom:16px"><div class="spread"><div><h3 style="margin:0">试用反馈</h3><div class="small muted" id="fbCount"></div></div><a class="btn" href="/api/feedback/export" download="试用反馈.txt">下载全部反馈</a></div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>成片</h3>
-        <label class="field" style="max-width:360px"><span>公司名称（写进视频文件信息里，不显示在画面上）</span><input type="text" id="setCompany"></label>
-        <label class="row small"><input type="checkbox" id="setApproval" style="width:auto">带货视频角落显示产品批准文号</label>
-        <p class="hint" style="margin-top:8px">成片画面上不加水印和「AI 生成」角标。按规定，视频文件里会写一个看不见的「AI 生成合成」标记；发布时请在平台上勾选「内容由 AI 生成」的声明。</p>
-        <button class="btn" id="setPackSave">保存</button></div>
       <div class="panel" style="margin-bottom:16px"><h3>阿里云百炼</h3><p class="hint">Key 只保存在这台电脑的 data 文件夹里。</p>
         <div class="grid2f">
           <label class="field" style="margin:0"><span>API Key（北京地域）</span><input type="password" id="setKey" autocomplete="off"></label>
@@ -368,13 +370,6 @@
         <div class="row" style="margin-top:14px"><button class="btn primary" data-savecfg>保存</button><button class="btn" id="btnTestText">测试文案接口</button><button class="btn" id="btnTestTts">试听配音</button><button class="btn" id="btnClearKey">清除 Key</button></div>
         <div class="small muted" id="testOut" style="margin-top:10px"></div><audio id="ttsAudio" controls class="hide" style="margin-top:8px"></audio>
       </div>
-      <div class="panel" style="margin-bottom:16px"><h3>怎么配画面</h3>
-        <div class="seg-group" id="setStoryboard"><button data-v="ai">AI 分镜（推荐）</button><button data-v="rule">按规则</button></div>
-        <p class="hint" style="margin-top:8px">AI 分镜：AI 先读整篇文案，按意思切成镜头、写出每个镜头要什么画面，再读素材档案（名称、简介、可用方向、关键词）从候选里挑素材，并写出理由。每条视频多两次文字模型调用。<br>按规则：按句子切，按下面这张表和关键词打分挑。没填 Key 时总是按规则。</p>
-        <div class="row" style="margin-top:4px"><button class="btn primary" data-savecfg>保存</button></div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>文案段落用哪类素材</h3><p class="hint">按规则配画面时，每句话先按这张表去找分类；AI 分镜时，这张表也会告诉 AI 企业的习惯。</p>
-        <table class="plain map"><thead><tr><th>文案段落</th><th>先找</th><th>找不到再找</th><th>说明</th></tr></thead><tbody id="mapRows"></tbody></table>
-        <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>AI 视频（MiniMax H3 · AutoDL）</h3>
         <p class="hint">AI 补画面、AI 生成素材、数字人口播的视频都用 MiniMax H3 生成，走 AutoDL.Art 的接口；「先出首帧」的首帧图片用 MiniMax-H3-Image，走 MiniMax 官方接口。令牌在 <b>autodl.art → 令牌管理</b> 里创建，<b>分组选 ComfyUI</b>。工作流 ID 在 AutoDL.Art 对应工作流页面右侧抽屉里能看到，一般不用改。单价只用来估算，以 AutoDL 账单为准。</p>
         <label class="field"><span>AutoDL 令牌（生成视频用）</span><div class="row"><input type="password" id="setAutodl" placeholder="粘贴令牌（不用加 Bearer）"><button class="btn" id="btnClearAutodl">清除</button></div></label>

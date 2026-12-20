@@ -18,9 +18,9 @@ import * as scene from './lib/scene.js';
 import * as avatar from './lib/avatar.js';
 import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
-import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth } from './lib/voices.js';
+import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.2.0';
+export const VERSION = '3.3.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -42,7 +42,7 @@ function preferFull(c) {
 preferFull(config);
 config.map = { ...DEFAULT_MAP, ...(config.map || {}) };
 config.review = config.review || { mode: 'sample', n: 2 };
-config.storyboard = config.storyboard || 'ai'; // 配画面：ai = AI 读全文出分镜再挑素材；rule = 按规则
+config.storyboard = 'ai'; // 配画面一律由 AI 读全文出分镜再挑素材（没填 Key 时按规则兜底）
 config.visionModel = config.visionModel && config.visionModel !== 'qwen-vl-plus' ? config.visionModel : 'qwen3-vl-plus';
 // AI 场景的单价只用来估算花费，以百炼账单为准，可在设置里改
 config.prices = { frame: 0.2, scenePerSec: 0.15, ...(config.prices || {}) };
@@ -65,7 +65,16 @@ config.voice = normId(config.voice || 'Cherry');
 let voices = load('voices', []);       // 自己复刻或手动添加的音色（系统音色写在代码里）
 let presenters = load('presenters', []); // 数字人形象
 let clips = load('clips', []);
-let music = load('music', []);     // 背景音乐库（企业自己上传有版权/免版权的音乐）
+let music = load('music', []);
+// 声音设计的现成描述（中原地区为主），员工点一下就能用，也可以自己改
+const VOICE_PRESETS = [
+  { name: '河南农村大叔', gender: '男', prompt: '五十岁左右的河南农村男人，嗓音浑厚、略带沙哑，说话带明显的河南口音，语速偏慢，朴实实在，像在跟乡亲们唠家常。' },
+  { name: '河南养殖户大姐', gender: '女', prompt: '四十多岁的河南农村女性，嗓门亮，说话干脆利落，带河南口音，热情实在，像养了多年猪的老养殖户。' },
+  { name: '年轻技术员小伙', gender: '男', prompt: '二十七八岁的男性，普通话里带一点河南口音，声音清亮有精神，讲解条理清楚，语速适中，让人觉得靠谱。' },
+  { name: '带货主播大姐', gender: '女', prompt: '三十多岁的女性，声音有感染力，语速稍快，热情但不夸张，像直播间里卖农资的主播，带一点北方口音。' },
+  { name: '山东实在大哥', gender: '男', prompt: '四十岁左右的山东男人，嗓音洪亮厚实，带山东口音，说话直爽，听着可靠。' },
+  { name: '河北老把式', gender: '男', prompt: '六十岁左右的河北农村老人，嗓音沧桑，语速慢，带北方口音，像经验丰富的老养殖户在传授经验。' }
+];     // 背景音乐库（企业自己上传有版权/免版权的音乐）
 let topics = load('topics', []);   // 选题库
 const MUSIC_DIR = path.join(DATA, 'music'); fs.mkdirSync(MUSIC_DIR, { recursive: true });
 { const saved = load('cats', null); if (Array.isArray(saved) && saved.length) setCats(saved); } // 企业自己改过的素材分类           // 数字人资产库：每个形象的出镜底片（不同场景、姿势、动作）
@@ -428,7 +437,7 @@ setInterval(() => { if (clips.some(c => c.status === 'generating')) pollClips();
 
 // 复刻音色要审核，创建后每 5 秒查一次状态，直到可用或失败
 async function pollVoices() {
-  for (const v of voices.filter(x => x.kind === 'clone' && x.status === 'DEPLOYING')) {
+  for (const v of voices.filter(x => (x.kind === 'clone' || x.kind === 'design') && x.status === 'DEPLOYING')) {
     try { v.status = v.mock ? (Date.now() - v.createdAt > 3000 ? 'OK' : 'DEPLOYING') : await cloneStatus(config, v.voice); } catch (e) { v.error = e.message; }
     if (Date.now() - v.createdAt > 10 * 60000 && v.status === 'DEPLOYING') { v.status = 'UNDEPLOYED'; v.error = '10 分钟还没审核完，请稍后在百炼控制台查看'; }
   }
@@ -451,7 +460,7 @@ function gaps() {
 
 // ---------- 路由 ----------
 const routes = {
-  'GET /api/state': async () => ({ version: VERSION, music: music.filter(m => m.status !== 'deleted'), topics, now: Date.now(), feedbackCount: load('feedback', []).length, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES, ...voices], presenters, clips: clips.filter(c => c.status !== 'deleted'), clipOpts: { scenes: CLIP_SCENES, poses: CLIP_POSES, actions: CLIP_ACTIONS, shots: CLIP_SHOTS }, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
+  'GET /api/state': async () => ({ version: VERSION, music: music.filter(m => m.status !== 'deleted'), topics, now: Date.now(), feedbackCount: load('feedback', []).length, config: publicConfig(), aiSpend: aiSpend(), voices: [...SYSTEM_VOICES.filter(v => !v.hidden), ...voices], voicePresets: VOICE_PRESETS, presenters, clips: clips.filter(c => c.status !== 'deleted'), clipOpts: { scenes: CLIP_SCENES, poses: CLIP_POSES, actions: CLIP_ACTIONS, shots: CLIP_SHOTS }, pendingData: jobs.filter(j => j.status === 'done' && !j.metrics && Date.now() - (j.publish?.at || j.finishedAt || j.createdAt) > 2 * 86400000).length, products, materials: materials.filter(m => m.status !== 'split'), accounts, cats: CATS, profile: PROFILE, blockRisks: BLOCK_RISKS, roles: ROLES.map(r => ({ key: r.key, name: r.name })), mapNotes: MAP_NOTES, gaps: gaps(), plats: PLATS, libraryCount: library.length + jobs.filter(j => j.status !== 'failed').length, jobs: jobs.slice().sort((a, b) => b.createdAt - a.createdAt) }),
   'POST /api/config': async body => {
     const next = { ...config };
     for (const k of ['textModel', 'ttsModel', 'asrModel', 'visionModel', 't2iModel', 'i2vModel', 'i2vResolution', 't2vModel', 'avatarModel', 'avatarResolution', 'cloneModel', 'voice', 'font', 'ffmpeg', 'ffprobe', 'fontsDir']) if (body[k] !== undefined) next[k] = String(body[k]).trim();
@@ -716,6 +725,22 @@ const routes = {
     if ([...SYSTEM_VOICES, ...voices].some(x => x.id === v.id)) throw new Error('这个音色已经在音色库里了');
     voices.push(v); save('voices', voices); return v;
   },
+  // 声音设计：写一段描述生成新音色，先试听；审核通过就能用（百炼每次约 1 分钱）
+  'POST /api/voices/design': async body => {
+    const prompt = String(body.prompt || '').trim().slice(0, 480), name = String(body.name || '').trim().slice(0, 20) || '我设计的音色';
+    if (prompt.length < 8) throw new Error('把声音描述写具体一点：多大年纪、男女、嗓音什么样、什么口音、说话快慢');
+    const previewText = String(body.previewText || '养殖的朋友们注意了，这几天天气变化大，有三件事今天就得做。').trim().slice(0, 190);
+    const id = newId('d');
+    let voiceId, mock = false, sample = '';
+    if (config.apiKey) {
+      const r = await designCreate(config, { prompt, previewText: previewText.length < 15 ? previewText + '，大家听听这个声音怎么样。' : previewText, prefix: 'nb' + id.slice(-6).replace(/[^a-z0-9]/gi, '') });
+      voiceId = r.voiceId;
+      if (r.preview) { sample = id + '_preview.wav'; fs.writeFileSync(path.join(VOICE_DIR, sample), Buffer.from(r.preview, 'base64')); }
+    } else { voiceId = 'mock-' + id; mock = true; }
+    const v = { id: 'design:' + voiceId, kind: 'design', engine: 'speech', model: DESIGN_MODEL, voice: voiceId, name, gender: body.gender || '', desc: prompt.slice(0, 60), prompt, sample, status: 'DEPLOYING', mock, createdAt: Date.now() };
+    voices.push(v); save('voices', voices);
+    return v;
+  },
   'POST /api/voices/update': async body => {
     const v = voices.find(x => x.id === body.id); if (!v) throw new Error('系统音色不能改名，可以在「设置」里选默认音色');
     for (const k of ['name', 'desc', 'gender']) if (body[k] !== undefined) v[k] = String(body[k]).trim();
@@ -723,14 +748,14 @@ const routes = {
   },
   'DELETE /api/voices': async (body, q) => {
     const v = voices.find(x => x.id === q.get('id')); if (!v) throw new Error('系统音色不能删除');
-    if (v.kind === 'clone' && !v.mock && config.apiKey) { try { await cloneDelete(config, v.voice); } catch (e) { console.error(e); } }
+    if ((v.kind === 'clone' || v.kind === 'design') && !v.mock && config.apiKey) { try { await cloneDelete(config, v.voice); } catch (e) { console.error(e); } }
     if (v.sample) { try { fs.unlinkSync(path.join(VOICE_DIR, v.sample)); } catch {} }
     voices = voices.filter(x => x !== v); if (config.voice === v.id) { config.voice = SYSTEM_VOICES[0].id; save('config', config); }
     save('voices', voices); return { ok: true };
   },
   'POST /api/voices/preview': async body => {
     const v = findVoice(voices, body.id);
-    if (v.kind === 'clone' && v.status !== 'OK') throw new Error('这个音色还在审核，好了才能试听');
+    if ((v.kind === 'clone' || v.kind === 'design') && v.status !== 'OK') { if (v.sample && v.kind === 'design') return { url: '/voice/' + encodeURIComponent(v.sample) }; throw new Error('这个音色还在审核，好了才能试听'); }
     if (!config.apiKey) { if (v.sample) return { url: '/voice/' + encodeURIComponent(v.sample), note: '模拟模式：播放的是你上传的原声' }; throw new Error('模拟模式下不能试听，填写 Key 后可用'); }
     const text = String(body.text || '养鸡的朋友注意了，这几天降温，有三件事今天就要做。').slice(0, 200);
     const f = `prev_${v.id.replace(/[^\w]/g, '_')}_${Buffer.from(text).toString('base64url').slice(0, 24)}.wav`, abs = path.join(VOICE_DIR, f);

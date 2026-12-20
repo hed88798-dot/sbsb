@@ -4,28 +4,32 @@ import fs from 'node:fs';
 const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 
 // 通义千问3-TTS 的系统音色（走 multimodal-generation 接口）
-// 系统音色：不用人名，按「听起来像谁」描述。group：接地气 / 方言口音 / 标准普通话
+// 系统音色：不用人名，按「听起来像谁」描述。只留养殖、带货用得上的；外地方言口音那些隐藏（旧视频还能用）
+// engine qwen3：千问3 配音；engine speech：百炼 CosyVoice-v3-Flash（音色多，有的能切河南话、山东话）
+const Q3 = (voice, name, gender, desc, group, hidden) => ({ id: 'qwen3:' + voice, kind: 'system', engine: 'qwen3', voice, name: `${name}（${gender}）`, gender, desc, group, hidden: !!hidden, tags: [gender + '声', group] });
+const CV = (id, voice, name, gender, desc, group, instruction) => ({ id: 'cosy:' + id, kind: 'system', engine: 'speech', model: 'cosyvoice-v3-flash', voice, ...(instruction ? { instruction } : {}), name: `${name}（${gender}）`, gender, desc, group, tags: [gender + '声', group] });
 export const SYSTEM_VOICES = [
-  ['Arthur', '农村老大爷', '男', '朴实沧桑，像村里讲古的老人', '接地气'],
-  ['Vincent', '中年大叔', '男', '嗓子沙哑有力，像跑过很多养殖场的老师傅', '接地气'],
-  ['Marcus', '陕西口音', '男', '陕西汉子，朴实厚重', '方言口音'],
-  ['Eric', '四川口音', '男', '四川大哥，爽快随性', '方言口音'],
-  ['Sunny', '四川口音', '女', '四川妹子，声音甜', '方言口音'],
-  ['Dylan', '北京口音', '男', '北京胡同小伙', '方言口音'],
-  ['Peter', '天津口音', '男', '天津腔，有点相声味', '方言口音'],
-  ['Jada', '上海口音', '女', '上海大姐，热情爽利', '方言口音'],
-  ['Li', '南京口音', '男', '说话慢，有耐心', '方言口音'],
-  ['Roy', '闽南口音', '男', '闽南腔，诙谐活泼', '方言口音'],
-  ['Rocky', '粤语', '男', '粤语大哥，幽默', '方言口音'],
-  ['Kiki', '粤语', '女', '粤语女声，甜', '方言口音'],
-  ['Ethan', '阳光男声', '男', '普通话带点北方口音，有活力', '标准普通话'],
-  ['Andre', '稳重男声', '男', '低沉有磁性，听着踏实', '标准普通话'],
-  ['Neil', '播报男声', '男', '字正腔圆，像新闻主播', '标准普通话'],
-  ['Cherry', '亲切女声', '女', '阳光亲切，像邻家姑娘', '标准普通话'],
-  ['Serena', '温柔女声', '女', '温柔，语速平稳', '标准普通话'],
-  ['Maia', '知性女声', '女', '知性温和', '标准普通话'],
-  ['Elias', '讲解女声', '女', '讲知识条理清楚，像老师', '标准普通话']
-].map(([voice, name, gender, desc, group]) => ({ id: 'qwen3:' + voice, kind: 'system', engine: 'qwen3', voice, name: `${name}（${gender}）`, gender, desc, group, tags: [gender + '声', group] }));
+  CV('henan-f', 'longanhuan_v3', '河南话', '女', '年轻姑娘说河南话，爽快热情', '方言', '请用河南话表达。'),
+  CV('shandong-f', 'longanhuan_v3', '山东话', '女', '年轻姑娘说山东话，实在热情', '方言', '请用山东话表达。'),
+  CV('laobo', 'longlaobo_v3', '老大爷', '男', '六十多岁的老人，沧桑有阅历，像村里的老把式', '接地气'),
+  Q3('Arthur', '农村老大爷', '男', '朴实沧桑，像村里讲古的老人', '接地气'),
+  CV('laoyi', 'longlaoyi_v3', '老阿姨', '女', '六十多岁的阿姨，烟火气足，说话从容', '接地气'),
+  Q3('Vincent', '中年大叔', '男', '嗓子沙哑有力，像跑过很多养殖场的老师傅', '接地气'),
+  CV('sanshu', 'longsanshu_v3', '稳重大哥', '男', '三四十岁，沉稳有质感，讲道理让人信', '接地气'),
+  CV('yuan', 'longyuan_v3', '温暖大姐', '女', '三十多岁，温暖亲切，像邻居大姐', '接地气'),
+  CV('anxuan', 'longanxuan_v3', '直播带货女声', '女', '三四十岁，经典直播间口吻，适合带货', '带货'),
+  CV('anran', 'longanran_v3', '活泼女声', '女', '三十多岁，活泼有劲，适合开头抓人', '带货'),
+  Q3('Ethan', '阳光男声', '男', '普通话带点北方口音，有活力', '普通话'),
+  Q3('Andre', '稳重男声', '男', '低沉有磁性，听着踏实', '普通话'),
+  Q3('Neil', '播报男声', '男', '字正腔圆，像新闻主播', '普通话'),
+  Q3('Cherry', '亲切女声', '女', '阳光亲切，像邻家姑娘', '普通话'),
+  Q3('Serena', '温柔女声', '女', '温柔，语速平稳', '普通话'),
+  Q3('Maia', '知性女声', '女', '知性温和', '普通话'),
+  Q3('Elias', '讲解女声', '女', '讲知识条理清楚，像老师', '普通话'),
+  // 以前版本有、现在不在列表里显示的（旧视频、旧形象绑定的还能继续用）
+  ...[['Marcus', '陕西口音', '男'], ['Eric', '四川口音', '男'], ['Sunny', '四川口音', '女'], ['Dylan', '北京口音', '男'], ['Peter', '天津口音', '男'], ['Jada', '上海口音', '女'], ['Li', '南京口音', '男'], ['Roy', '闽南口音', '男'], ['Rocky', '粤语', '男'], ['Kiki', '粤语', '女'], ['Chelsie', '女声', '女']]
+    .map(([v, n, g]) => Q3(v, n, g, '', '其它', true))
+];
 
 // 旧数据里的音色是 'Cherry' 这样的名字，统一换成音色库里的 id
 export const normId = v => !v ? '' : v.includes(':') ? v : 'qwen3:' + v;
@@ -90,6 +94,18 @@ export async function cloneCreate(cfg, { wavFile, prefix, model }) {
   const id = r?.output?.voice_id;
   if (!id) throw new Error('复刻接口没有返回音色：' + JSON.stringify(r).slice(0, 200));
   return id;
+}
+// 声音设计：写一段描述生成一个新音色（不用录音），返回音色 id 和一段试听音频（base64 wav）
+export const DESIGN_MODEL = 'cosyvoice-v3.5-flash';
+export async function designCreate(cfg, { prompt, previewText, prefix }) {
+  const r = await call(cfg, '/api/v1/services/audio/tts/customization', {
+    model: 'voice-enrollment',
+    input: { action: 'create_voice', target_model: DESIGN_MODEL, voice_prompt: prompt, preview_text: previewText, prefix, language_hints: ['zh'] },
+    parameters: { sample_rate: 24000, response_format: 'wav' }
+  });
+  const id = r?.output?.voice_id;
+  if (!id) throw new Error('声音设计接口没有返回音色：' + JSON.stringify(r).slice(0, 200));
+  return { voiceId: id, preview: r?.output?.preview_audio?.data || '' };
 }
 export async function cloneStatus(cfg, voiceId) {
   const r = await call(cfg, '/api/v1/services/audio/tts/customization', { model: 'voice-enrollment', input: { action: 'query_voice', voice_id: voiceId } });

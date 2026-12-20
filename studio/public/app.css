@@ -209,3 +209,6 @@
 .plrow, .tprow { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line, #eee); }
 .plrow > span:first-child { flex: 1; }
 .plbody select, .plbody input[type=datetime-local] { width: auto; min-width: 180px; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.chipbtn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--line, #ddd); background: var(--card, #fff); cursor: pointer; }
+.chipbtn[aria-pressed="true"] { border-color: var(--accent, #1d6fb8); color: var(--accent, #1d6fb8); }

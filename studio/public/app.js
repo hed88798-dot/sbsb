@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.3.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -116,7 +116,7 @@ function renderAll() {
   $('#nPend').textContent = S.pendingData || '';
   renderVoices(); renderPeople(); renderAvatarNote();
   $('#accPlat').innerHTML = Object.entries(S.plats).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-  renderPackOpts(); renderBatchCfg(); renderVideos(); renderProducts(); renderAccounts(); renderAssets(); renderSettings();
+  renderPackOpts(); renderDesignPresets(); renderBatchCfg(); renderVideos(); renderProducts(); renderAccounts(); renderAssets(); renderSettings();
 }
 
 /* =========================================================
@@ -902,7 +902,7 @@ async function uploadMany(files) {
 function renderSettings() {
   const c = S.config;
   $('#setKey').placeholder = c.hasKey ? c.apiKey : 'sk-…'; $('#setKey').value = '';
-  $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen3-vl-plus'; $$('#setStoryboard button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (c.storyboard || 'ai'))); $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
+  $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen3-vl-plus'; $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
   $('#setFont').value = c.font; $('#setFontsDir').value = c.fontsDir || ''; $('#setFfmpeg').value = c.ffmpeg; $('#setFfprobe').value = c.ffprobe;
   $('#setReview').value = c.review.mode; $('#setReviewN').value = c.review.n;
   $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
@@ -912,15 +912,11 @@ function renderSettings() {
   $('#setLipEngine').innerHTML = Object.entries(c.lipEngines || {}).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''); $('#setLipEngine').value = c.lipEngine; $('#setPLip').value = c.prices.lipPerSec;
   $('#setWavespeed').value = ''; $('#setWavespeed').placeholder = c.wavespeedKey || '粘贴 Key（不用加 Bearer）';
   $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
-  $('#setCompany').value = c.companyName || ''; $('#setApproval').checked = c.showApproval !== false;
   $('#fbCount').textContent = S.feedbackCount ? `员工一共提了 ${S.feedbackCount} 条` : '还没有反馈';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
-  const opts = sel => S.cats.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${x.name}</option>`).join('');
-  $('#mapRows').innerHTML = S.roles.map(r => `<tr><td><b>${r.name}</b></td><td><select data-map1="${r.key}" style="width:auto">${opts(c.map[r.key][0])}</select></td><td><select data-map2="${r.key}" style="width:auto">${opts(c.map[r.key][1])}</select></td><td class="small muted">${esc(S.mapNotes[r.key] || '')}</td></tr>`).join('');
 }
 async function saveCfg() {
-  const map = {}; S.roles.forEach(r => { map[r.key] = [$(`[data-map1="${r.key}"]`).value, $(`[data-map2="${r.key}"]`).value]; });
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, storyboard: segVal('setStoryboard'), asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value, lipPerSec: $('#setPLip').value }, lipEngine: $('#setLipEngine').value, wavespeedKey: $('#setWavespeed').value, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value, clip: $('#setH3clip').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, map, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value, lipPerSec: $('#setPLip').value }, lipEngine: $('#setLipEngine').value, wavespeedKey: $('#setWavespeed').value, autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value, clip: $('#setH3clip').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value, review: { mode: $('#setReview').value, n: $('#setReviewN').value } });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
@@ -1233,9 +1229,9 @@ async function impMatch() {
    音色库
    ========================================================= */
 function renderVoices() {
-  const kindName = { system: '系统音色', clone: '复刻', custom: '手动添加' }, stName = { OK: '<span class="flag g">可用</span>', DEPLOYING: '<span class="flag a">审核中</span>', UNDEPLOYED: '<span class="flag r">没通过</span>' };
-  const GO = { '接地气': 0, '方言口音': 1, '标准普通话': 2 };
-  $('#vRows').innerHTML = [...S.voices].sort((a, b) => (a.kind === 'system' ? GO[a.group] ?? 3 : -1) - (b.kind === 'system' ? GO[b.group] ?? 3 : -1)).map(v => `<tr><td><b>${esc(v.name)}</b>${v.id === S.config.voice ? ' <span class="flag g">默认</span>' : ''}</td>
+  const kindName = { system: '系统音色', clone: '复刻', custom: '手动添加', design: 'AI 设计' }, stName = { OK: '<span class="flag g">可用</span>', DEPLOYING: '<span class="flag a">审核中</span>', UNDEPLOYED: '<span class="flag r">没通过</span>' };
+  const GO = { '方言': 0, '接地气': 1, '带货': 2, '普通话': 3 };
+  $('#vRows').innerHTML = [...S.voices].sort((a, b) => (a.kind === 'system' ? GO[a.group] ?? 4 : -1) - (b.kind === 'system' ? GO[b.group] ?? 4 : -1)).map(v => `<tr><td><b>${esc(v.name)}</b>${v.id === S.config.voice ? ' <span class="flag g">默认</span>' : ''}</td>
     <td>${esc(v.kind === 'system' ? v.desc : [v.gender && v.gender + '声', v.desc].filter(Boolean).join('，'))}</td><td>${v.kind === 'system' ? esc(v.group || '') : kindName[v.kind] || ''}${v.mock ? '（示例）' : ''}</td><td>${stName[v.status || 'OK'] || esc(v.status)}${v.error ? `<div class="small" style="color:var(--seal)">${esc(v.error)}</div>` : ''}</td>
     <td class="nw"><button class="btn tiny" data-vplay="${v.id}">试听</button>${v.id !== S.config.voice && (v.status || 'OK') === 'OK' ? ` <button class="btn tiny" data-vdef="${v.id}">设为默认</button>` : ''}${v.kind !== 'system' ? ` <button class="btn tiny" data-vren="${v.id}">改名</button> <button class="btn tiny" data-vdel="${v.id}">删除</button>` : ''}</td></tr>`).join('');
   if (S.voices.some(v => v.status === 'DEPLOYING')) { clearTimeout(renderVoices._t); renderVoices._t = setTimeout(refresh, 4000); }
@@ -1681,4 +1677,19 @@ $('#muRows').addEventListener('click', async e => {
   } catch (err) { toast(err.message); }
 });
 
-$('#setPackSave').onclick = async () => { try { await api('POST', '/api/config', { companyName: $('#setCompany').value, showApproval: $('#setApproval').checked }); toast('已保存'); refresh(); } catch (err) { toast(err.message); } };
+
+
+// ---------- 声音设计：写描述生成新音色 ----------
+function renderDesignPresets() {
+  $('#dPresets').innerHTML = (S.voicePresets || []).map((p, i) => `<button class="chipbtn" data-dp="${i}">${esc(p.name)}</button>`).join('');
+}
+$('#dPresets').addEventListener('click', e => { const b = e.target.closest('[data-dp]'); if (!b) return; const p = S.voicePresets[+b.dataset.dp]; $('#dName').value = p.name; $('#dGender').value = p.gender; $('#dPrompt').value = p.prompt; $$('#dPresets .chipbtn').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+$('#dGo').onclick = async () => {
+  const b = $('#dGo'); b.disabled = true; $('#dMsg').textContent = '正在生成，大约十几秒…';
+  try {
+    const v = await api('POST', '/api/voices/design', { name: $('#dName').value, gender: $('#dGender').value, prompt: $('#dPrompt').value, previewText: $('#dPreview').value });
+    $('#dMsg').textContent = v.mock ? '系统还没配置好，这是示例（没有声音）' : '生成好了，先听听。满意就留着，审核通过后（一般几十秒）就能用来配音；不满意在上面列表里删掉，改改描述再生成。';
+    if (v.sample) { const a = $('#dAudio'); a.src = '/voice/' + encodeURIComponent(v.sample); a.classList.remove('hide'); a.play().catch(() => {}); }
+    refresh();
+  } catch (err) { $('#dMsg').textContent = ''; toast(err.message, 5000); } finally { b.disabled = false; }
+};
