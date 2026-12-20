@@ -304,6 +304,10 @@ async function planPieces(cfg, job, avIdx, dir, presenter) {
     note(`「${ENGINES[engine].short}」暂时用不了，这次改用「${ENGINES[alt].short}」`);
     engine = alt;
   }
+  if (ENGINES[engine].kind === 'photo' && !presenter.imageAbs) { // 形象没有形象照：照片方式做不了，有底片就改用「最自然」
+    if (clips.length && ready('retalk')) { note(`这个形象还没有形象照，用不了「${ENGINES[engine].short}」，这次改用「${ENGINES.retalk.short}」`); engine = 'retalk'; }
+    else throw new Error(clips.length ? '这个数字人形象还没有形象照，没法对口型。到「数字人」里点这个形象的「换形象照」，从底片里选一帧就行' : '这个数字人形象还没有形象照，也没有底片，没法对口型。到「数字人」里给它生成一段底片，或者上传一张照片');
+  }
   job.lipUsed = engine;
   const clipMode = ENGINES[engine].kind === 'clip';
   const maxLen = ENGINES[engine].max || MAX_CHUNK;

@@ -24,7 +24,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL, VOICE_BACKUP, ttsFallen } from './lib/voices.js';
 
-export const VERSION = '3.9.1';
+export const VERSION = '3.9.2';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -305,7 +305,8 @@ async function pump() {
     const pr = presenterById(job.presenterId);
     if (job.avatarMode && job.avatarMode !== 'none' && !pr) throw new Error('这条视频要用的数字人形象已经被删除了');
     if (job.pack?.musicId) { const m = music.find(x => x.id === job.pack.musicId); job.pack.musicFile = m ? path.join(MUSIC_DIR, m.file) : null; }
-    const r = await renderJob({ ...config, companyName: config.companyName }, job, { product: productById(job.productId), materials, voice: voiceEntry(job.voice), presenter: pr && { ...pr, imageAbs: path.join(AVATAR_DIR, pr.image), clips: clips.filter(c => c.presenterId === pr.id && c.status === 'ok').map(c => ({ ...c, abs: path.join(AVATAR_DIR, c.file) })) } }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
+    if (pr && !pr.image) { job.step = '先给数字人补一张形象照'; await ensurePhoto(pr); }
+    const r = await renderJob({ ...config, companyName: config.companyName }, job, { product: productById(job.productId), materials, voice: voiceEntry(job.voice), presenter: pr && { ...pr, imageAbs: pr.image ? path.join(AVATAR_DIR, pr.image) : null, clips: clips.filter(c => c.presenterId === pr.id && c.status === 'ok').map(c => ({ ...c, abs: path.join(AVATAR_DIR, c.file) })) } }, (step, pct) => { job.step = step; job.progress = Math.round(pct); });
     if (r.waiting) { Object.assign(job, { status: 'avatar', step: '数字人生成中', progress: 45 }); save('jobs', jobs); busy = false; pollAvatars(); return pump(); }
     Object.assign(job, r, { status: 'done', finishedAt: Date.now() });
     // 选题做成视频了：选题标成做过，记下是哪条
@@ -402,7 +403,7 @@ async function pollAvatars() {
         for (const p of job.avatar.pieces) {
           const out = path.join(AVATAR_DIR, p.key + '.mp4');
           if (p.status !== 'done' && fs.existsSync(out)) { p.status = 'done'; p.cached = true; continue; } // 同样的形象 + 同样的配音生成过，直接用
-          const parts = { ...p, audioAbs: path.join(dir, p.audio), ...(p.mode === 'clip' ? { baseAbs: path.join(dir, p.base) } : { imageAbs: path.join(AVATAR_DIR, pr.image) }) };
+          const parts = { ...p, audioAbs: path.join(dir, p.audio), ...(p.mode === 'clip' ? { baseAbs: path.join(dir, p.base) } : { imageAbs: pr.image ? path.join(AVATAR_DIR, pr.image) : null }) };
           if (p.status === 'running') {
             const r = await lipsync.check(config, { ...parts, taskId: p.mode === 'photo' && !p.engine && !p.taskId.startsWith('mock_') ? 'h3_' + p.taskId : p.taskId }, out);
             if (r.status === 'SUCCEEDED') Object.assign(p, { status: 'done', doneAt: Date.now() });
@@ -464,6 +465,16 @@ async function qualityCheck(c) {
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// 补形象照：底片生成好了、但挑形象照那一步被打断（比如刚好关了程序）的形象，从它最新的一段底片里补一张
+const photoBusy = new Set();
+async function ensurePhoto(pr) {
+  if (!pr || pr.image || photoBusy.has(pr.id)) return;
+  const c = clips.filter(x => x.presenterId === pr.id && ['ok', 'review'].includes(x.status) && x.file && fs.existsSync(path.join(AVATAR_DIR, x.file))).sort((a, b) => (b.doneAt || b.createdAt || 0) - (a.doneAt || a.createdAt || 0))[0];
+  if (!c) return;
+  photoBusy.add(pr.id);
+  try { await qualityCheck(c); save('clips', clips); } catch (e) { console.error('补形象照失败', pr.name, e.message); } finally { photoBusy.delete(pr.id); }
+}
+setTimeout(() => presenters.filter(p => !p.image).reduce((q, p) => q.then(() => ensurePhoto(p)), Promise.resolve()), 3000);
 async function probeClip(file) {
   const abs = path.join(AVATAR_DIR, file), base = file.replace(/\.[^.]+$/, '');
   const dur = await (await import('./lib/ff.js')).duration(config, abs);

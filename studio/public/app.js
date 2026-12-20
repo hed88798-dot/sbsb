@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.9.1';
+const APP_VERSION = '3.9.2';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -1464,7 +1464,7 @@ function renderPresenterDetail() {
   $('#pdSub').innerHTML = `${p.virtual ? 'AI 生成的虚拟形象' : '授权确认于 ' + new Date(p.consent.at).toLocaleDateString('zh-CN')}${p.wasLandscape ? ' · <span style="color:var(--amber)">原图是横的，已裁成竖屏，看一下人物是否完整</span>' : ''}
     · 默认音色 <select data-pvoice="${p.id}" style="font-size:12px;padding:2px 6px;width:auto"><option value="">不绑定</option>${okVoices().map(v => `<option value="${v.id}" ${v.id === p.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
     <button class="btn tiny" data-pren="${p.id}">改名</button> ${presenterClips(p.id).some(c => ['ok', 'review'].includes(c.status)) ? `<button class="btn tiny" data-pphoto="${p.id}">换形象照</button> ` : ''}<button class="btn tiny" data-pdel="${p.id}">删除形象</button>
-    ${!p.image && !presenterClips(p.id, 'generating').length ? '<div class="qc bad" style="margin-top:8px">这个形象没建成（第一段底片没生成出来），没法用。删掉它，重新生成一个就行。</div>' : !p.image ? '<div class="qc" style="margin-top:8px">第一段底片还在生成，好了会自动挑一帧没字幕的当形象照。</div>' : p.photoFrom && p.photoFrom.clean === false ? '<div class="qc" style="margin-top:8px">底片每一帧都带字幕，形象照上的字幕已经抹掉了。觉得不好可以点「换形象照」自己挑一帧。</div>' : ''}`;
+    ${!p.image && presenterClips(p.id, 'ok').length + presenterClips(p.id, 'review').length ? '<div class="qc" style="margin-top:8px">底片已经好了，正在从里面挑一帧当形象照，稍等一会儿刷新。等不及可以点「换形象照」自己选一帧。</div>' : !p.image && !presenterClips(p.id, 'generating').length ? '<div class="qc bad" style="margin-top:8px">这个形象没建成（第一段底片没生成出来），没法用。删掉它，重新生成一个就行。</div>' : !p.image ? '<div class="qc" style="margin-top:8px">第一段底片还在生成，好了会自动挑一帧没字幕的当形象照。</div>' : p.photoFrom && p.photoFrom.clean === false ? '<div class="qc" style="margin-top:8px">底片每一帧都带字幕，形象照上的字幕已经抹掉了。觉得不好可以点「换形象照」自己挑一帧。</div>' : ''}`;
   const o = S.clipOpts || { scenes: [], poses: [], actions: [], shots: [] };
   if (!$('#gcPose').options.length) {
     $('#gcSceneList').innerHTML = o.scenes.map(x => `<option value="${x}">`).join('');
