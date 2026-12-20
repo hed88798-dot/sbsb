@@ -22,7 +22,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.8.0';
+export const VERSION = '3.8.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -103,7 +103,7 @@ jobs.forEach(j => { if (j.status === 'running') { j.status = 'failed'; j.error =
 save('jobs', jobs);
 
 const mask = k => k ? '已填写（' + k.slice(0, 5) + '…' + k.slice(-4) + '）' : '';
-const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, showApproval: config.showApproval !== false, companyName: config.companyName, lipEngines: Object.fromEntries(Object.entries(lipsync.ENGINES).map(([k, e]) => [k, { name: e.name, short: e.short, kind: e.kind, keyName: e.keyName, price: lipsync.priceOf(config, k), ready: lipsync.hasKey(config, k) }])), h3Defaults: h3.DEFAULT_WORKFLOWS });
+const publicConfig = () => ({ ...config, apiKey: mask(config.apiKey), hasKey: !!config.apiKey, autodlToken: mask(config.autodlToken), hasAutodl: !!config.autodlToken, minimaxKey: mask(config.minimaxKey), hasMinimax: !!config.minimaxKey, showApproval: config.showApproval !== false, companyName: config.companyName, lipEngines: Object.fromEntries(Object.entries(lipsync.ENGINES).map(([k, e]) => [k, { name: e.name, short: e.short, kind: e.kind, keyName: e.keyName, retire: e.retire || '', price: lipsync.priceOf(config, k), ready: lipsync.hasKey(config, k) }])), h3Defaults: h3.DEFAULT_WORKFLOWS });
 
 // ---------- 小工具 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.svg': 'image/svg+xml' };
@@ -410,7 +410,7 @@ async function pollAvatars() {
         const running = jobs.some(j => j.status === 'avatar' && j.avatar.pieces.some(p => p.status === 'running'));
         const next = job.avatar.pieces.find(p => p.status === 'new');
         if (next && !running) {
-          const eng = next.engine || (next.mode === 'clip' ? 'retalk' : 'h3_480');
+          const eng = lipsync.ENGINES[next.engine] ? next.engine : next.mode === 'clip' ? 'retalk' : 'h3_480'; // 已下线的方式（LivePortrait）重试时照片段改用 H3 480p
           const r = await lipsync.submit(config, eng, next.mode === 'clip' ? { baseVideo: path.join(dir, next.base), audioFile: path.join(dir, next.audio) } : { imageFile: path.join(AVATAR_DIR, pr.image), audioFile: path.join(dir, next.audio) });
           Object.assign(next, { status: 'running', taskId: r.taskId, submittedAt: Date.now(), engine: eng, cost: r.mock ? 0 : Math.ceil(next.dur) * lipsync.priceOf(config, eng) });
           job.avatarCost = (job.avatarCost || 0) + next.cost;

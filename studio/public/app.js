@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.8.0';
+const APP_VERSION = '3.8.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -47,7 +47,7 @@ function friendly(msg) {
   if (/还没填 AutoDL 的令牌/.test(m)) return '提交时系统设置里还没填 AI 视频（AutoDL）令牌，这次没发出去、也没扣费。填好令牌后删掉重新生成';
   if (/还没填 MiniMax/.test(m)) return '系统设置里还没填 MiniMax Key，这一步没法做';
   if (/要先填阿里百炼 Key/.test(m)) return m;
-  if (/没通过 LivePortrait 的检测|对口型用「.*」，但系统设置里还没填|WaveSpeed 对口型已经去掉了/.test(m)) return m.replace(/^数字人对口型失败（[^）]*）：/, '');
+  if (/LivePortrait 已经被百炼下线|对口型用「.*」，但系统设置里还没填|WaveSpeed 对口型已经去掉了/.test(m)) return m.replace(/^数字人对口型失败（[^）]*）：/, '');
   if (/（40[13]）|\(40[13]\)|Key|令牌|权限|access denied|Unauthorized|Invalid API/i.test(m)) return 'AI 服务的账号或权限有问题，请联系管理员检查系统设置';
   if (/（429）|Throttling|余额|欠费|quota|Arrearage|insufficient/i.test(m)) return 'AI 服务繁忙或额度不够了，请稍后再试；一直这样请联系管理员';
   if (/timeout|fetch failed|ECONN|socket|网络/i.test(m)) return '网络不稳定，请检查网络后重试';
@@ -259,7 +259,7 @@ function renderLipSelect() {
 function avatarCost(pid, secs) {
   const E = S.config.lipEngines || {}; let id = lipPick();
   let fb = '';
-  if (E[id]?.kind === 'clip' && !(pid && presenterClips(pid, 'ok').length)) { const to = S.config.hasAutodl ? 'h3_480' : 'liveportrait'; fb = `（这个形象没有审核过的底片，${E[id].short} 用不了，会改用 ${E[to]?.short}）`; id = to; }
+  if (E[id]?.kind === 'clip' && !(pid && presenterClips(pid, 'ok').length)) { const to = 'h3_480'; fb = `（这个形象没有审核过的底片，${E[id].short} 用不了，会改用 ${E[to]?.short}）`; id = to; }
   const e = E[id] || {}, money = (secs * (e.price || 0)).toFixed(2);
   const wait = id.startsWith('h3_') ? `要等 ${Math.ceil(secs / 14) * 2}–${Math.ceil(secs / 14) * 6} 分钟` : '一般要几分钟';
   return `数字人出镜约 ${secs} 秒，用 ${esc(e.short || '')} 对口型约 ${money} 元，${wait}${fb}`;
@@ -1039,8 +1039,8 @@ function renderSettings() {
   $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
   $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3clip').value = c.h3.clip || ''; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
   $('#setFrameModel').value = c.frameModel || 'MiniMax-H3-Image'; $('#setPFrame').value = c.prices.frame;
-  const LIPHOW = { retalk: '形象的底片，只改嘴，画面最自然', liveportrait: '形象照，让照片说话', h3_480: '形象照，H3 重新生成整段', h3_768: '形象照，H3 重新生成整段，更清楚' };
-  $('#setLipRows').innerHTML = Object.entries(c.lipEngines || {}).map(([k, e]) => `<tr><td><input type="radio" name="setLip" value="${k}" ${k === c.lipEngine ? 'checked' : ''} aria-label="设为默认"></td><td><b>${esc(e.short)}</b><div class="small muted">${esc(LIPHOW[k] || '')}</div></td><td class="small">${esc(e.keyName)}${e.ready ? ' <span class="flag g">已填</span>' : ' <span class="flag a">没填</span>'}</td><td><input type="number" step="0.001" min="0" data-lipprice="${k}" value="${e.price}" style="width:90px"></td></tr>`).join('');
+  const LIPHOW = { retalk: '形象的底片，只改嘴，画面最自然', h3_480: '形象照，H3 重新生成整段', h3_768: '形象照，H3 重新生成整段，更清楚' };
+  $('#setLipRows').innerHTML = Object.entries(c.lipEngines || {}).map(([k, e]) => `<tr><td><input type="radio" name="setLip" value="${k}" ${k === c.lipEngine ? 'checked' : ''} aria-label="设为默认"></td><td><b>${esc(e.short)}</b><div class="small muted">${esc(LIPHOW[k] || '')}</div>${e.retire ? `<div class="small" style="color:var(--amber)">${esc(e.retire)}</div>` : ''}</td><td class="small">${esc(e.keyName)}${e.ready ? ' <span class="flag g">已填</span>' : ' <span class="flag a">没填</span>'}</td><td><input type="number" step="0.001" min="0" data-lipprice="${k}" value="${e.price}" style="width:90px"></td></tr>`).join('');
   $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
   $('#fbCount').textContent = S.feedbackCount ? `员工一共提了 ${S.feedbackCount} 条` : '还没有反馈';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;

@@ -287,7 +287,7 @@ export function pickClip(clips, segs, used = {}) {
 
 // 连续的数字人句子拼成一段音频；每片记下它覆盖哪几句、各从哪儿到哪儿。
 // 对口型方式（job.lipEngine 或设置里的默认）：Retalk 用审核过的底片只改嘴，一段最长 60 秒，换底片的地方断开；
-// LivePortrait / H3 用形象照生成（LivePortrait 一段最长 60 秒，H3 最长 14 秒）
+// H3 用形象照重新生成，一段最长 14 秒
 async function planPieces(cfg, job, avIdx, dir, presenter) {
   const clips = (presenter.clips || []).filter(c => c.status === 'ok');
   const want = engineOf(job.lipEngine || cfg.lipEngine);
@@ -295,11 +295,11 @@ async function planPieces(cfg, job, avIdx, dir, presenter) {
   let engine = want;
   const note = m => { job.notes = [...new Set([...(job.notes || []), m])]; };
   if (ENGINES[want].kind === 'clip' && !clips.length) {
-    engine = ready('h3_480') && cfg.autodlToken ? 'h3_480' : 'liveportrait';
+    engine = 'h3_480';
     note(`这个形象还没有审核通过的底片，${ENGINES[want].short} 只能改底片，这次改用 ${ENGINES[engine].short}`);
   }
   if (!ready(engine)) {
-    const alt = ['retalk', 'liveportrait', 'h3_480'].find(id => ready(id) && (ENGINES[id].kind === 'photo' || clips.length));
+    const alt = ['retalk', 'h3_480'].find(id => ready(id) && (ENGINES[id].kind === 'photo' || clips.length));
     if (!alt) throw new Error(`对口型用「${ENGINES[engine].name}」，但系统设置里还没填${ENGINES[engine].keyName}`);
     note(`「${ENGINES[engine].short}」要用${ENGINES[engine].keyName}，还没填，这次改用 ${ENGINES[alt].short}`);
     engine = alt;

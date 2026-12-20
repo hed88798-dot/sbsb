@@ -1,6 +1,6 @@
 // 数字人对口型：配音 → 口型对上配音的说话视频。三种做法可选（设置里选默认，出片时也能单条改）：
 //   retalk       阿里百炼 VideoRetalk：拿形象的「底片」（一段人对着镜头的视频）只改嘴，画面最自然。用百炼 Key，0.08 元/秒
-//   liveportrait 阿里百炼 LivePortrait：拿形象照让照片说话（先做照片检测，再生成）。用百炼 Key，0.02 元/秒
+//   （阿里 LivePortrait 已在 2026-10-10 被百炼下线，调用会报 Model not exist，所以去掉了；老设置里选了它的自动改回默认）
 //   h3_480/768   AutoDL 上的 MiniMax H3「图生视频-音频同步」：拿形象照重新生成整段说话视频。用 AutoDL 令牌，480p 约 0.04、768p 约 0.06 元/秒
 // 底片比配音短时，先把底片「正放、倒放」来回接到和配音一样长，看不出接缝
 import fs from 'node:fs';
@@ -13,14 +13,13 @@ const DS_BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com';
 
 // kind：clip 用底片改嘴 / photo 用形象照生成。max：一段最长几秒，再长就分段
 export const ENGINES = {
-  retalk: { name: '阿里 Retalk（底片只改嘴）', short: 'Retalk', kind: 'clip', key: 'apiKey', price: 0.08, max: 60, keyName: '百炼 Key' },
-  liveportrait: { name: '阿里 LivePortrait（照片说话）', short: 'LivePortrait', kind: 'photo', key: 'apiKey', price: 0.02, max: 60, keyName: '百炼 Key' },
+  retalk: { name: '阿里 Retalk（底片只改嘴）', short: 'Retalk', kind: 'clip', key: 'apiKey', price: 0.08, max: 60, keyName: '百炼 Key', retire: '百炼 2027 年 3 月 1 日下线' },
   h3_480: { name: 'AutoDL H3 对口型 480p（照片生成）', short: 'H3 480p', kind: 'photo', key: 'autodlToken', price: 0.04, max: 14, res: '480', keyName: 'AutoDL 令牌' },
   h3_768: { name: 'AutoDL H3 对口型 768p（照片生成）', short: 'H3 768p', kind: 'photo', key: 'autodlToken', price: 0.06, max: 14, res: '768', keyName: 'AutoDL 令牌' }
 };
 export const DEFAULT_ENGINE = 'retalk';
 export const MAX_PIECE = 60;
-export const engineOf = id => ENGINES[id] ? id : id === 'latentsync' ? 'retalk' : DEFAULT_ENGINE; // 老设置里的 latentsync（WaveSpeed）已经删了，改成 Retalk
+export const engineOf = id => ENGINES[id] ? id : DEFAULT_ENGINE; // 老设置里的 latentsync（WaveSpeed）、liveportrait（已下线）都改回默认
 export const hasKey = (cfg, id) => !!cfg[ENGINES[engineOf(id)].key];
 export const priceOf = (cfg, id) => { const v = Number(cfg.prices?.lip?.[engineOf(id)]); return Number.isFinite(v) && v >= 0 ? v : ENGINES[engineOf(id)].price; };
 
@@ -58,18 +57,6 @@ async function dsCall(cfg, method, url, body, headers = {}, who = '百炼') {
 }
 const ASYNC = { 'X-DashScope-Async': 'enable', 'X-DashScope-OssResourceResolve': 'enable' };
 
-// LivePortrait 的照片要先过一遍检测；同一张照片检测过就不再查（结果记在照片旁边）
-async function lpDetect(cfg, imageFile) {
-  const mark = imageFile + '.lpok';
-  if (fs.existsSync(mark) && fs.statSync(mark).mtimeMs >= fs.statSync(imageFile).mtimeMs) return;
-  const url = await ossUpload(cfg, imageFile, 'liveportrait-detect');
-  const r = await dsCall(cfg, 'POST', '/api/v1/services/aigc/image2video/face-detect', { model: 'liveportrait-detect', input: { image_url: url } }, { 'X-DashScope-OssResourceResolve': 'enable' }, 'LivePortrait 照片检测');
-  const o = r?.output || {};
-  const pass = o.pass ?? o.check_pass;
-  if (pass === false) throw new Error('形象照没通过 LivePortrait 的检测：' + (o.message || '要一张清晰的正脸照片') + '。可以在「数字人」里换一张形象照，或者换别的对口型方式');
-  fs.writeFileSync(mark, String(Date.now()));
-}
-
 // 提交一段。clip 类要 baseVideo（已经接到和配音一样长），photo 类要 imageFile
 export async function submit(cfg, engine, { baseVideo, imageFile, audioFile }) {
   const id = engineOf(engine), e = ENGINES[id];
@@ -80,18 +67,6 @@ export async function submit(cfg, engine, { baseVideo, imageFile, audioFile }) {
     const taskId = r?.output?.task_id;
     if (!taskId) throw new Error('Retalk 没有返回任务号');
     return { taskId: 'rt_' + taskId, mock: false };
-  }
-  if (id === 'liveportrait') {
-    await lpDetect(cfg, imageFile);
-    const [img, a] = [await ossUpload(cfg, imageFile, 'liveportrait'), await ossUpload(cfg, audioFile, 'liveportrait')];
-    // 口播讲解：头动作用「平稳」，嘴型幅度正常，帧率 25 跟成片一致
-    const r = await dsCall(cfg, 'POST', '/api/v1/services/aigc/image2video/video-synthesis', {
-      model: 'liveportrait', input: { image_url: img, audio_url: a },
-      parameters: { template_id: 'calm', eye_move_freq: 0.4, video_fps: 25, mouth_move_strength: 1, paste_back: true, head_move_strength: 0.5 }
-    }, ASYNC, 'LivePortrait');
-    const taskId = r?.output?.task_id;
-    if (!taskId) throw new Error('LivePortrait 没有返回任务号');
-    return { taskId: 'lp_' + taskId, mock: false };
   }
   const r = await avatar.submit(cfg, { imageFile, audioFile, resolution: e.res });
   return { taskId: 'h3_' + r.taskId, mock: false };
@@ -115,8 +90,9 @@ export async function check(cfg, part, out) {
     return { status: 'SUCCEEDED' };
   }
   if (t.startsWith('ws_')) return { status: 'FAILED', error: 'WaveSpeed 对口型已经去掉了，删掉这条重新出片就行' };
-  if (t.startsWith('rt_') || t.startsWith('lp_')) {
-    const who = t.startsWith('rt_') ? 'Retalk' : 'LivePortrait';
+  if (t.startsWith('lp_')) return { status: 'FAILED', error: '阿里 LivePortrait 已经被百炼下线了，换一种对口型方式再出一版' };
+  if (t.startsWith('rt_')) {
+    const who = 'Retalk';
     const r = await dsCall(cfg, 'GET', `/api/v1/tasks/${t.slice(3)}`, null, {}, who);
     const o = r?.output || {}, st = o.task_status;
     if (st === 'SUCCEEDED') {
