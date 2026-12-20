@@ -196,3 +196,6 @@ table.batch tr.detail td{background:#FAFBFC}
 
 /* 空状态 */
 .empty{padding:34px 20px;font-size:13.5px}
+.qc{font-size:12.5px;line-height:1.6;padding:6px 10px;border-radius:8px;background:#F2F5F9;color:#4B5767;margin-top:6px}
+.qc.bad{background:var(--seal-soft);color:var(--seal)}
+.qc.ok{background:var(--green-soft);color:#3F7A12}

@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.6.1';
+const APP_VERSION = '3.7.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -44,6 +44,9 @@ function friendly(msg) {
   const m = String(msg || '');
   if (!TECH.test(m)) return m;
   RECENT_ERR.push({ at: new Date().toLocaleString('zh-CN'), page: document.querySelector('.page.active')?.id, msg: m.slice(0, 600) }); if (RECENT_ERR.length > 10) RECENT_ERR.shift();
+  if (/还没填 AutoDL 的令牌/.test(m)) return '提交时系统设置里还没填 AI 视频（AutoDL）令牌，这次没发出去、也没扣费。填好令牌后删掉重新生成';
+  if (/还没填 MiniMax/.test(m)) return '系统设置里还没填 MiniMax Key，这一步没法做';
+  if (/要先填阿里百炼 Key/.test(m)) return m;
   if (/（40[13]）|\(40[13]\)|Key|令牌|权限|access denied|Unauthorized|Invalid API/i.test(m)) return 'AI 服务的账号或权限有问题，请联系管理员检查系统设置';
   if (/（429）|Throttling|余额|欠费|quota|Arrearage|insufficient/i.test(m)) return 'AI 服务繁忙或额度不够了，请稍后再试；一直这样请联系管理员';
   if (/timeout|fetch failed|ECONN|socket|网络/i.test(m)) return '网络不稳定，请检查网络后重试';
@@ -1401,7 +1404,7 @@ function renderPeople() {
   if (!PD.id && S.presenters.length) PD.id = S.presenters[0].id;
   $('#pGrid').innerHTML = S.presenters.map(p => {
     const cs = presenterClips(p.id), ok = cs.filter(c => c.status === 'ok').length, rv = cs.filter(c => c.status === 'review').length, gen = cs.filter(c => c.status === 'generating').length;
-    return `<div class="mcard pcard ${p.id === PD.id ? 'on' : ''}" data-popen="${p.id}"><div class="pic" style="${p.thumb ? `background-image:url('/avatar/${encodeURIComponent(p.thumb)}')` : ''}">${p.thumb ? '' : '<span class="small muted">底片生成中</span>'}</div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div class="small">${ok} 段能用的底片${rv ? ` · <span style="color:var(--amber)">${rv} 段待审核</span>` : ''}${gen ? ` · ${gen} 段生成中` : ''}</div><div class="small muted">${esc(p.note || '')}</div></div></div>`;
+    return `<div class="mcard pcard ${p.id === PD.id ? 'on' : ''}" data-popen="${p.id}"><div class="pic" style="${p.thumb ? `background-image:url('/avatar/${encodeURIComponent(p.thumb)}')` : ''}">${p.thumb ? '' : presenterClips(p.id, 'generating').length ? '<span class="small muted">底片生成中</span>' : '<span class="small" style="color:var(--seal)">没建成</span>'}</div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div class="small">${ok} 段能用的底片${rv ? ` · <span style="color:var(--amber)">${rv} 段待审核</span>` : ''}${gen ? ` · ${gen} 段生成中` : ''}</div><div class="small muted">${esc(p.note || '')}</div></div></div>`;
   }).join('') || '<div class="empty" style="grid-column:1/-1">还没有数字人形象。在下面传照片或视频建一个，或者写几句描述让 AI 直接生成。</div>';
   renderPresenterDetail();
 }
@@ -1409,9 +1412,10 @@ function renderPresenterDetail() {
   const p = S.presenters.find(x => x.id === PD.id);
   $('#pDetail').classList.toggle('hide', !p); if (!p) return;
   $('#pdTitle').textContent = p.name + ' 的底片';
-  $('#pdSub').innerHTML = `授权确认于 ${new Date(p.consent.at).toLocaleDateString('zh-CN')}${p.wasLandscape ? ' · <span style="color:var(--amber)">原图是横的，已裁成竖屏，看一下人物是否完整</span>' : ''}
+  $('#pdSub').innerHTML = `${p.virtual ? 'AI 生成的虚拟形象' : '授权确认于 ' + new Date(p.consent.at).toLocaleDateString('zh-CN')}${p.wasLandscape ? ' · <span style="color:var(--amber)">原图是横的，已裁成竖屏，看一下人物是否完整</span>' : ''}
     · 默认音色 <select data-pvoice="${p.id}" style="font-size:12px;padding:2px 6px;width:auto"><option value="">不绑定</option>${okVoices().map(v => `<option value="${v.id}" ${v.id === p.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
-    <button class="btn tiny" data-pren="${p.id}">改名</button> <button class="btn tiny" data-pdel="${p.id}">删除形象</button>`;
+    <button class="btn tiny" data-pren="${p.id}">改名</button> ${presenterClips(p.id).some(c => ['ok', 'review'].includes(c.status)) ? `<button class="btn tiny" data-pphoto="${p.id}">换形象照</button> ` : ''}<button class="btn tiny" data-pdel="${p.id}">删除形象</button>
+    ${!p.image && !presenterClips(p.id, 'generating').length ? '<div class="qc bad" style="margin-top:8px">这个形象没建成（第一段底片没生成出来），没法用。删掉它，重新生成一个就行。</div>' : !p.image ? '<div class="qc" style="margin-top:8px">第一段底片还在生成，好了会自动挑一帧没字幕的当形象照。</div>' : p.photoFrom && p.photoFrom.clean === false ? '<div class="qc" style="margin-top:8px">底片每一帧都带字幕，形象照上的字幕已经抹掉了。觉得不好可以点「换形象照」自己挑一帧。</div>' : ''}`;
   const o = S.clipOpts || { scenes: [], poses: [], actions: [], shots: [] };
   if (!$('#gcPose').options.length) {
     $('#gcSceneList').innerHTML = o.scenes.map(x => `<option value="${x}">`).join('');
@@ -1427,6 +1431,15 @@ function renderPresenterDetail() {
   $('#pdClips').innerHTML = list.map(clipCard).join('') || `<div class="empty" style="grid-column:1/-1">${{ ok: '还没有能用的底片。上传一段真人对着镜头的视频，或者让 AI 生成几段，审核通过后会出现在这里。', review: '没有待审核的底片。', gen: '没有正在生成的底片。', off: '没有停用的底片。' }[f]}</div>`;
 }
 function clipIn(c, f) { return f === 'gen' ? ['generating', 'failed'].includes(c.status) : c.status === f; }
+// 底片的字幕检查结果（系统抽帧让看图模型看过）
+function textBadge(c) {
+  const t = c.textCheck;
+  if (t?.pending) return '<div class="qc">正在查画面上有没有字幕…</div>';
+  if (t?.hasText) return `<div class="qc bad">画面带字幕（${t.frames}/${t.of} 帧有字），不建议通过：对完口型后会和成片字幕叠在一起</div>`;
+  if (t && t.hasText === false) return '<div class="qc ok">已检查：画面上没有字幕</div>';
+  if (t?.error) return `<div class="qc">没查成字幕：${esc(friendly(t.error))} <button class="btn tiny" data-ctext>再查一次</button></div>`;
+  return c.source === 'AI 生成' || c.source === '真人实拍' ? '<div class="qc">还没查字幕 <button class="btn tiny" data-ctext>查一下</button></div>' : '';
+}
 function clipCard(c) {
   const prod = S.products.find(x => x.id === c.productId);
   const media = c.status === 'generating' ? `<div class="cvid wait">生成中，一般要几分钟</div>` : c.status === 'failed' ? `<div class="cvid wait bad">${errHtml(c.error || '生成失败')}</div>` : `<video class="cvid" src="/avatar/${encodeURIComponent(c.file)}" poster="/avatar/${encodeURIComponent(c.thumb || '')}" preload="none" controls playsinline></video>`;
@@ -1436,6 +1449,7 @@ function clipCard(c) {
     : c.status === 'off' ? `<button class="btn tiny" data-cst="ok">恢复</button><button class="btn tiny" data-cdel>删除</button>`
     : c.status === 'failed' ? `<button class="btn tiny" data-cdel>删除</button>` : '';
   return `<div class="ccard" data-clip="${c.id}">${media}<div class="in"><b>${esc(c.name)}</b><div class="small muted">${c.source}${c.duration ? ` · ${c.duration} 秒` : ''} · ${CLIP_ST[c.status]}</div><div class="chips">${tags}</div>
+    ${['review', 'ok'].includes(c.status) ? textBadge(c) : ''}
     ${c.status === 'review' ? '<div class="small" style="color:var(--amber)">AI 生成的看一遍：像不像本人？画面上有没有字幕、文字？嘴有没有被挡？产品包装对不对？有没有穿白大褂？有任何一条不对就点「不要了」。</div>' : ''}
     <div class="cedit hide"><input type="text" data-cf="name" value="${esc(c.name)}" placeholder="名字"><input type="text" data-cf="scene" value="${esc(c.scene || '')}" placeholder="场景，如：鸡舍门口"><select data-cf="action">${(S.clipOpts?.actions || []).map(a => `<option ${a === c.action ? 'selected' : ''}>${a}</option>`).join('')}</select>
       <div class="small">适合讲：${S.roles.map(r => `<label style="display:inline-flex;gap:3px;margin-right:6px;align-items:center"><input type="checkbox" data-cuse="${r.name}" ${(c.uses || []).includes(r.name) ? 'checked' : ''} style="width:auto">${r.name}</label>`).join('')}</div><button class="btn tiny primary" data-csave>保存</button></div>
@@ -1753,6 +1767,36 @@ async function prepCover() {
   const c1 = $('#sPack [data-pk="c1"]'), c2 = $('#sPack [data-pk="c2"]'); if (c1.value || c2.value) return;
   try { const r = await api('POST', '/api/cover/lines', { title: $('#sTitle').value, text: SD.paragraphs.map(p => p.text).join('') }); c1.value = r.lines[0] || ''; c2.value = r.lines[1] || ''; } catch {}
 }
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-ctext]'); if (!b) return; const id = b.closest('[data-clip]')?.dataset.clip; if (!id) return;
+  b.disabled = true; b.textContent = '正在看…';
+  try { const c = await api('POST', '/api/clips/textcheck', { id }); toast(c.textCheck?.hasText ? '这段底片画面带字幕' : '没查到字幕'); refresh(); } catch (err) { toast(err.message, 5000); b.disabled = false; b.textContent = '查一下'; }
+});
+// 换形象照：选一段底片，拖到想要的那一帧
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pphoto]'); if (!b) return; const p = S.presenters.find(x => x.id === b.dataset.pphoto); if (!p) return;
+  const cs = presenterClips(p.id).filter(c => ['ok', 'review'].includes(c.status));
+  const w = document.createElement('div'); w.className = 'askmask';
+  w.innerHTML = `<div class="askbox coverbox" role="dialog" aria-modal="true"><label>换形象照</label>
+    <div class="small muted" style="margin:4px 0 8px">形象照是之后 AI 生成底片的参考图：选一帧脸正、嘴闭着、画面上没有字幕的。</div>
+    <label class="field"><span>从哪段底片里选</span><select data-pc>${cs.map(c => `<option value="${c.id}">${esc(c.name)}${c.textCheck?.hasText ? '（带字幕）' : ''}</option>`).join('')}</select></label>
+    <div class="coverwrap"><div><video muted playsinline preload="auto"></video><input type="range" min="0" step="0.1" value="0.3" data-pt style="width:100%"><div class="small muted">拖动选画面：<b data-ptv></b> 秒</div>
+      <label class="row small" style="margin-top:6px"><input type="checkbox" data-perase style="width:auto">把字幕那一条抹掉（这段带字幕时用）</label></div>
+      <div><div class="small muted" style="margin-bottom:6px">现在的形象照</div><img data-pimg src="${p.image ? `/avatar/${encodeURIComponent(p.image)}?v=${Date.now()}` : ''}" alt="现在的形象照"></div></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-a="0">关闭</button><button class="btn primary" data-a="1">用这一帧当形象照</button></div></div>`;
+  document.body.appendChild(w);
+  const v = w.querySelector('video'), r = w.querySelector('[data-pt]'), sel = w.querySelector('[data-pc]');
+  const load = () => { const c = cs.find(x => x.id === sel.value); v.src = '/avatar/' + encodeURIComponent(c.file); r.max = c.duration || 10; w.querySelector('[data-perase]').checked = !!c.textCheck?.hasText; };
+  const seek = () => { w.querySelector('[data-ptv]').textContent = (+r.value).toFixed(1); try { v.currentTime = +r.value; } catch {} };
+  sel.onchange = () => { load(); }; r.oninput = seek; v.addEventListener('loadedmetadata', seek); load();
+  w.addEventListener('click', async ev => {
+    const a = ev.target.closest('[data-a]'); if (!a && ev.target !== w) return;
+    if (!a || a.dataset.a === '0') return w.remove();
+    a.disabled = true; a.textContent = '正在换…';
+    try { const np = await api('POST', '/api/presenters/photo', { id: p.id, clipId: sel.value, at: +r.value, eraseBand: w.querySelector('[data-perase]').checked }); w.querySelector('[data-pimg]').src = `/avatar/${encodeURIComponent(np.image)}?v=${Date.now()}`; toast('形象照换好了'); refresh(); }
+    catch (err) { toast(err.message, 5000); } finally { a.disabled = false; a.textContent = '用这一帧当形象照'; }
+  });
+});
 // AI 直接生成形象：写描述 → 润色 → 直接生成底片视频
 const NP_PRESETS = [
   ['河南技术员大哥', '男', '四十多岁的河南农村技术员大哥，皮肤偏黑，短发，穿深蓝色工作服，站在猪场门口'],

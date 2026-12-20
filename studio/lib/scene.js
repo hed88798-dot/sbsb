@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { run } from './ff.js';
 import * as h3 from './h3.js';
 import { chat } from './ai.js';
+import { buildH3Prompt } from './h3prompt.js';
 
 const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 export const FRAME_SIZE = '1008*1792'; // 首帧统一裁成竖屏 9:16
@@ -96,7 +97,8 @@ export async function polishNewPresenter(cfg, { text, gender, duration }) {
 const videoMock = cfg => !cfg.autodlToken && !cfg.apiKey;
 export async function submitT2V(cfg, { prompt, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mock: true };
-  const r = await h3.submit(cfg, 't2v', { prompt: `${prompt}\n${DOC_STYLE}。竖屏 9:16。${QUIET}。不要出现：${NEGATIVE}`, duration, resolution });
+  // 中文描述转成 H3 官方格式的英文再提交（只写想看到的，不写「不要」）
+  const r = await h3.submit(cfg, 't2v', { prompt: await buildH3Prompt(cfg, { zh: prompt, mode: 't2v', kind: 'broll' }), duration, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
@@ -133,7 +135,7 @@ export async function makeFrame(cfg, prompt, outJpg, seed = 0) {
 // 3. 用一张图（首帧或产品图）生成视频：MiniMax H3（AutoDL.Art）
 export async function submitVideo(cfg, { frameJpg, motion, duration, resolution }) {
   if (videoMock(cfg)) return { taskId: 'mock_' + Date.now(), mock: true };
-  const r = await h3.submit(cfg, 'i2v', { prompt: `以参考图为画面主体和第一帧，${motion}。${DOC_STYLE}。竖屏 9:16，保持参考图里的场景、物体外观、包装和文字不变。${QUIET}。不要出现：${NEGATIVE}`, duration, imageFile: frameJpg, resolution });
+  const r = await h3.submit(cfg, 'i2v', { prompt: await buildH3Prompt(cfg, { zh: `画面就是参考图里的场景，在它的基础上：${motion}`, mode: 'i2v', kind: 'broll' }), duration, imageFile: frameJpg, resolution });
   return { taskId: r.taskId, mock: false, seconds: r.seconds };
 }
 
