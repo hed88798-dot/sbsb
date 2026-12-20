@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.6.0';
+const APP_VERSION = '3.6.1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -1396,12 +1396,13 @@ $('#aAdd').onclick = async () => { try { await api('POST', '/api/voices/add', { 
 let PD = { id: null, filter: 'ok' };
 const CLIP_ST = { generating: '生成中', review: '待审核', ok: '能用', off: '停用', failed: '生成失败' };
 function renderPeople() {
+  npCost();
   if (PD.id && !S.presenters.some(p => p.id === PD.id)) PD.id = null;
   if (!PD.id && S.presenters.length) PD.id = S.presenters[0].id;
   $('#pGrid').innerHTML = S.presenters.map(p => {
     const cs = presenterClips(p.id), ok = cs.filter(c => c.status === 'ok').length, rv = cs.filter(c => c.status === 'review').length, gen = cs.filter(c => c.status === 'generating').length;
-    return `<div class="mcard pcard ${p.id === PD.id ? 'on' : ''}" data-popen="${p.id}"><div class="pic" style="background-image:url('/avatar/${encodeURIComponent(p.thumb)}')"></div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div class="small">${ok} 段能用的底片${rv ? ` · <span style="color:var(--amber)">${rv} 段待审核</span>` : ''}${gen ? ` · ${gen} 段生成中` : ''}</div><div class="small muted">${esc(p.note || '')}</div></div></div>`;
-  }).join('') || '<div class="empty" style="grid-column:1/-1">还没有数字人形象。在下面上传一张正面半身照建一个。</div>';
+    return `<div class="mcard pcard ${p.id === PD.id ? 'on' : ''}" data-popen="${p.id}"><div class="pic" style="${p.thumb ? `background-image:url('/avatar/${encodeURIComponent(p.thumb)}')` : ''}">${p.thumb ? '' : '<span class="small muted">底片生成中</span>'}</div><div class="in"><b style="font-size:13px">${esc(p.name)}</b><div class="small">${ok} 段能用的底片${rv ? ` · <span style="color:var(--amber)">${rv} 段待审核</span>` : ''}${gen ? ` · ${gen} 段生成中` : ''}</div><div class="small muted">${esc(p.note || '')}</div></div></div>`;
+  }).join('') || '<div class="empty" style="grid-column:1/-1">还没有数字人形象。在下面传照片或视频建一个，或者写几句描述让 AI 直接生成。</div>';
   renderPresenterDetail();
 }
 function renderPresenterDetail() {
@@ -1752,6 +1753,31 @@ async function prepCover() {
   const c1 = $('#sPack [data-pk="c1"]'), c2 = $('#sPack [data-pk="c2"]'); if (c1.value || c2.value) return;
   try { const r = await api('POST', '/api/cover/lines', { title: $('#sTitle').value, text: SD.paragraphs.map(p => p.text).join('') }); c1.value = r.lines[0] || ''; c2.value = r.lines[1] || ''; } catch {}
 }
+// AI 直接生成形象：写描述 → 润色 → 直接生成底片视频
+const NP_PRESETS = [
+  ['河南技术员大哥', '男', '四十多岁的河南农村技术员大哥，皮肤偏黑，短发，穿深蓝色工作服，站在猪场门口'],
+  ['养殖户大姐', '女', '四十岁左右的河南养殖户大姐，扎马尾，穿碎花外套和围裙，站在鸡舍门口'],
+  ['年轻技术员', '男', '二十七八岁的年轻技术员小伙，平头，穿灰色夹克，站在养殖场办公室门口'],
+  ['带货主播大姐', '女', '三十五岁左右的带货主播大姐，干练短发，穿浅色马甲，站在仓库货架前']
+];
+$('#npPresets').innerHTML = NP_PRESETS.map((x, i) => `<button class="chipbtn" data-np="${i}">${x[0]}</button>`).join('');
+$('#npPresets').addEventListener('click', e => { const b = e.target.closest('[data-np]'); if (!b) return; const x = NP_PRESETS[+b.dataset.np]; if (!$('#npName').value) $('#npName').value = x[0]; $('#npGender').value = x[1]; $('#npDesc').value = x[2]; $$('#npPresets .chipbtn').forEach(c => c.setAttribute('aria-pressed', c === b)); });
+const npCost = () => { const sec = +$('#npDur').value, n = +$('#npCount').value, p = S.config.prices?.h3PerSec; $('#npCost').textContent = p ? `约 ${(sec * n * p).toFixed(1)} 元，生成要几分钟` : ''; };
+['#npDur', '#npCount'].forEach(x => $(x).addEventListener('change', npCost));
+$('#npPolish').onclick = async () => {
+  const b = $('#npPolish'); b.disabled = true; $('#npMsg').textContent = 'AI 正在润色…';
+  try { const r = await api('POST', '/api/presenters/polish', { text: $('#npDesc').value, gender: $('#npGender').value, duration: $('#npDur').value }); $('#npDesc').value = r.prompt; $('#npMsg').textContent = r.mock ? '还没填 Key，这是示例写法' : '润色好了，可以再手动改'; }
+  catch (err) { toast(err.message); $('#npMsg').textContent = ''; } finally { b.disabled = false; }
+};
+$('#npGo').onclick = async () => {
+  const b = $('#npGo'); b.disabled = true; b.textContent = '正在提交…';
+  try {
+    const r = await api('POST', '/api/presenters/genclip', { name: $('#npName').value, prompt: $('#npDesc').value, gender: $('#npGender').value, duration: $('#npDur').value, count: $('#npCount').value });
+    toast('已开始生成。好了以后在「待审核」里看一下，满意就点通过；第一段好了会自动取一帧当形象照', 6000);
+    ['#npName', '#npDesc'].forEach(x => $(x).value = ''); $('#npMsg').textContent = '';
+    PD.id = r.presenter.id; PD.filter = 'gen'; await refresh(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) { toast(err.message, 6000); } finally { b.disabled = false; b.textContent = '生成形象底片'; }
+};
 // 换封面：拖到想要的画面，改两行字，重新出图
 async function openCoverEditor(id) {
   const j = S.jobs.find(x => x.id === id) || await api('GET', '/api/job?id=' + id); if (!j || j.status !== 'done') return;

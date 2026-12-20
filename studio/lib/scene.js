@@ -79,6 +79,19 @@ export async function polishAvatar(cfg, { text, scene, pose, action, shot, durat
   return { prompt: out.trim().replace(/^["“]|["”]$/g, ''), mock: false };
 }
 
+// 用描述直接生成数字人底片：把简单描述润色成「人 + 场景 + 机位」的画面描述（不说话、正对镜头，后面要对口型）
+export async function polishNewPresenter(cfg, { text, gender, duration }) {
+  const raw = String(text || '').trim() || (gender === '女' ? '四十岁左右的河南养殖户大姐，在鸡舍门口' : '四十多岁的河南农村技术员大哥，在猪场门口');
+  const fallback = `${raw}。中国人，朴实亲切，穿日常工作服，半身，正对镜头，脸和嘴清楚没遮挡。背景是养殖场，日常自然光，背景清楚。固定机位，人物安静站着看镜头，偶尔点头眨眼，动作幅度小。`;
+  if (!cfg.apiKey) return { prompt: fallback + '（模拟模式：填 Key 后由 AI 润色）', mock: true };
+  const out = await chat(cfg, [
+    { role: 'system', content: `你是数字人底片的提示词编辑。要直接用 AI 生成一段${duration || 10}秒的竖屏视频，里面这个人就是兽药企业短视频的出镜人物，面向中原地区养殖户，要接地气、可信，不像明星或广告模特。之后会把嘴型换成配音，所以：人物正对或接近正对镜头、脸和嘴始终清楚没遮挡、不说话、动作幅度小、镜头固定。
+把用户的简单描述润色成一段 100–180 字的中文画面描述，写清楚：年龄、性别、长相气质（朴实、亲切）、发型、穿着（日常工作服、夹克、马甲之类，不要白大褂、不要医生护士装扮、不要西装领带）、景别（半身或中近景）、地点和背景（养殖场、鸡舍、猪舍门口、农村院子等，背景清楚）、光线（日常自然光）、手上姿势、机位（固定）。手机实拍、纪实质感。不要写台词，不要出现引号和文字标志。只输出描述本身。` },
+    { role: 'user', content: `用户描述：${raw}${gender ? `\n性别：${gender}` : ''}` }
+  ]);
+  return { prompt: out.trim().replace(/^["“]|["”]$/g, ''), mock: false };
+}
+
 // 文生视频：MiniMax H3（AutoDL.Art）直接按提示词生成。都没填（既没百炼 Key 也没 AutoDL 令牌）时走模拟
 const videoMock = cfg => !cfg.autodlToken && !cfg.apiKey;
 export async function submitT2V(cfg, { prompt, duration, resolution }) {

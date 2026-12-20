@@ -21,7 +21,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.6.0';
+export const VERSION = '3.6.1';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -443,12 +443,20 @@ async function pollClips() {
     for (const c of clips.filter(x => x.status === 'generating')) {
       try {
         const out = path.join(AVATAR_DIR, c.file);
-        const r = await scene.checkVideo(config, { taskId: c.taskId, submittedAt: c.submittedAt, duration: c.duration || 8, frameAbs: path.join(AVATAR_DIR, presenterById(c.presenterId)?.image || '') }, out);
+        const r = await scene.checkVideo(config, { taskId: c.taskId, submittedAt: c.submittedAt, duration: c.duration || 8, frameAbs: c.t2v || !presenterById(c.presenterId)?.image ? '' : path.join(AVATAR_DIR, presenterById(c.presenterId).image) }, out);
         if (r.status === 'SUCCEEDED') {
           // 底片只要画面：去掉 H3 自己配的声音（之后会换成配音）
           const tmp = out.replace(/\.mp4$/, '_v.mp4');
           try { await run(config.ffmpeg, ['-y', '-i', out, '-an', '-c:v', 'copy', tmp]); fs.renameSync(tmp, out); } catch { fs.rmSync(tmp, { force: true }); }
           Object.assign(c, await probeClip(c.file), { status: 'review', doneAt: Date.now() });
+          // 用描述直接生成的形象：第一段底片做好后，取一帧当形象照（之后再生成底片就拿它当参考，保证是同一个人）
+          const owner = presenterById(c.presenterId);
+          if (owner && !owner.image) {
+            const img = `${owner.id}.jpg`, thumb = `${owner.id}_thumb.jpg`;
+            await run(config.ffmpeg, ['-y', '-ss', Math.min(1, (c.duration || 6) / 2).toFixed(2), '-i', out, '-frames:v', '1', '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', '-q:v', '2', path.join(AVATAR_DIR, img)]);
+            await run(config.ffmpeg, ['-y', '-i', path.join(AVATAR_DIR, img), '-vf', 'scale=240:-2', path.join(AVATAR_DIR, thumb)]);
+            Object.assign(owner, { image: img, thumb }); save('presenters', presenters);
+          }
         }
         else if (r.error) Object.assign(c, { status: 'failed', error: r.error });
         else if (Date.now() - c.submittedAt > 23 * 3600000) Object.assign(c, { status: 'failed', error: '超过 23 小时还没生成好' });
@@ -937,9 +945,39 @@ const routes = {
     fs.appendFileSync(path.join(DATA, '试用反馈.txt'), line);
     return { ok: true, n: fb.length };
   },
+  // 没有照片也没有视频：写几句描述，AI 直接生成底片视频，用它建形象（虚拟人，不对应真人）。第一段底片做好后取一帧当形象照
+  'POST /api/presenters/polish': async body => scene.polishNewPresenter(config, { text: body.text, gender: body.gender, duration: body.duration }),
+  'POST /api/presenters/genclip': async body => {
+    const desc = String(body.prompt || '').trim().replace(/[「」"“”]/g, '').slice(0, 600);
+    if (desc.length < 6) throw new Error('先写几句想要什么样的人、在哪儿，或者点「AI 润色描述」');
+    const count = Math.min(3, Math.max(1, Number(body.count) || 1)), sec = Math.min(15, Math.max(5, Math.round(Number(body.duration) || 10)));
+    const id = newId('pr');
+    const pr = { id, name: String(body.name || '').trim().slice(0, 30) || 'AI 形象', note: String(body.note || '').slice(0, 60), image: null, thumb: null, virtual: true, prompt: desc, consent: { at: Date.now(), text: 'AI 生成的虚拟形象，不对应真人' }, createdAt: Date.now() };
+    const prompt = [
+      `【画面】竖屏 9:16，真人实拍质感，手机固定机位，镜头全程不动。${desc}`,
+      `【人物】只有一个人（角色A），中国人，正对或接近正对镜头，脸部清楚，嘴部没有遮挡，手不挡脸。不穿白大褂、不做医生护士打扮。`,
+      `【动作】角色A安静地看着镜头，偶尔眨眼、轻轻点头，动作幅度小，不走动、不转身。`,
+      `【台词】无。角色A全程闭着嘴，不说话。`,
+      `【声音】只有现场环境声，没有人声、没有旁白、没有音乐。`,
+      `【画面干净】画面上只有人物和场景本身。`
+    ].join('\n');
+    presenters.push(pr);
+    const made = [];
+    for (let k = 0; k < count; k++) {
+      const cid = newId('c'), c = { id: cid, presenterId: id, file: `c_${cid}.mp4`, name: '形象底片' + (count > 1 ? ' ' + (k + 1) : ''), scene: '', pose: '', action: '讲解', shotSize: '', productId: null,
+        uses: ['开头', '痛点', '知识点', '结尾'], source: 'AI 生成', status: 'generating', createdAt: Date.now() + k, duration: sec, prompt, cost: 0, t2v: true };
+      try { const r = await scene.submitT2V(config, { prompt, duration: sec }); Object.assign(c, { taskId: r.taskId, submittedAt: Date.now() }); if (!r.mock) c.cost = sec * config.prices.h3PerSec; }
+      catch (e) { Object.assign(c, { status: 'failed', error: e.message }); }
+      clips.push(c); made.push(c);
+    }
+    save('presenters', presenters); save('clips', clips); pollClips();
+    if (made.every(c => c.status === 'failed')) throw new Error(made[0].error);
+    return { presenter: pr, clips: made };
+  },
   'POST /api/clips/polish': async body => scene.polishAvatar(config, { text: body.text, scene: body.scene, pose: body.pose, action: body.action, shot: body.shotSize, duration: body.duration }),
   'POST /api/clips/gen': async body => {
     const pr = presenterById(body.presenterId); if (!pr) throw new Error('先选数字人形象');
+    if (!pr.image) throw new Error('这个形象的第一段底片还没生成好，好了以后再生成更多底片');
     const scene_ = String(body.scene || '').trim() || '养殖场', pose = String(body.pose || '站着'), action = String(body.action || '讲解'), shot = String(body.shotSize || '半身');
     const prod = action === '手拿产品' ? productById(body.productId) : null;
     if (action === '手拿产品' && !prod) throw new Error('手拿产品要先选是哪个产品');

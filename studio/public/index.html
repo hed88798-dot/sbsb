@@ -247,6 +247,17 @@
           <button class="btn primary" id="prUpload">选择照片或底片视频</button><span class="small muted" id="prMsg"></span>
           <input type="file" id="prFile" accept="image/*,video/*" class="hide">
         </div>
+        <div class="panel"><h3>没有照片？让 AI 直接生成</h3>
+          <p class="hint keep">写几句想要什么样的人、在哪儿，AI 直接生成一段底片视频，用它建一个虚拟形象（不对应真人，不用授权）。第一段底片好了会自动取一帧当形象照，之后再生成的底片都按这个人来。</p>
+          <div class="presets" id="npPresets" style="margin-bottom:12px"></div>
+          <div class="grid2f" style="gap:10px"><label class="field" style="margin:0"><span>名字</span><input type="text" id="npName" placeholder="例如：老张（技术员）"></label>
+            <label class="field" style="margin:0"><span>性别</span><select id="npGender"><option>男</option><option>女</option></select></label></div>
+          <label class="field" style="margin-top:10px"><span>什么样的人、在哪儿</span><textarea class="plain" rows="4" id="npDesc" placeholder="例如：四十多岁的河南农村技术员大哥，皮肤偏黑，穿深蓝色工作服，站在猪场门口"></textarea></label>
+          <div class="row" style="margin-bottom:12px"><button class="btn tiny" id="npPolish">AI 润色描述</button><span class="small muted" id="npMsg"></span></div>
+          <div class="grid2f" style="gap:10px"><label class="field" style="margin:0"><span>每段多长</span><select id="npDur"><option value="10">10 秒</option><option value="15">15 秒</option><option value="6">6 秒</option></select></label>
+            <label class="field" style="margin:0"><span>先生成几段（挑好的留）</span><select id="npCount"><option>1</option><option selected>2</option><option>3</option></select></label></div>
+          <div class="row" style="margin-top:12px"><button class="btn primary" id="npGo">生成形象底片</button><span class="small muted" id="npCost"></span></div>
+        </div>
 
       </div>
     </section>
