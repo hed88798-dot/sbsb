@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.8.1';
+const APP_VERSION = '3.9.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -40,14 +40,22 @@ async function api(method, url, body) {
 // ---------- 报错说人话：技术细节记下来（反馈时自动带上），界面上只说怎么办 ----------
 const RECENT_ERR = [];
 const TECH = /（\d{3}）|\(\d{3}\)|接口|工作流|令牌|Key|key|HTTP|fetch failed|ECONN|socket|timeout|Bearer|AutoDL|百炼|MiniMax|VideoRetalk|Retalk|LivePortrait|DashScope|qwen|InvalidParameter|Workspace|ffmpeg|FFmpeg|Error:/;
+// 提示和报错里不出现厂商、平台和模型名（后台已经换过一遍，这里再兜底一次）
+const PLAIN = [[/阿里云?百炼\s*(API\s*)?Key|百炼\s*(API\s*)?Key/gi, 'AI 服务密钥'], [/AutoDL(\.Art)?\s*的?\s*令牌/gi, '视频服务令牌'], [/MiniMax\s*的?\s*Key/gi, '画图服务密钥'],
+  [/MiniMax[-\s]?H3[-\s]?Image(-Highspeed)?/gi, '画图模型'], [/MiniMax\s*H3/gi, '视频模型'], [/H3\s*480p/gi, '照片生成·标清'], [/H3\s*768p/gi, '照片生成·高清'],
+  [/(Video)?Retalk/gi, '改嘴型'], [/LivePortrait/gi, '照片说话'], [/PixVerse|爱诗/gi, '改嘴型备用线路'], [/WaveSpeed|LatentSync/gi, '旧的对口型服务'],
+  [/autodl\.art|bailian\.console\.aliyun\.com|platform\.minimax\.cn|[\w.-]*aliyuncs\.com/gi, '服务后台'], [/minimax_h3\w*/gi, '视频工作流'], [/ComfyUI\s*/gi, ''],
+  [/pixverse\/[\w-]+|qwen[\w.\-]*|cosyvoice[\w.\-]*|videoretalk|liveportrait[\w-]*/gi, 'AI 模型'], [/阿里云百炼|阿里云|阿里|百炼|DashScope|通义千问|通义|千问/g, 'AI 服务'],
+  [/AutoDL(\.Art)?/gi, '视频服务'], [/MiniMax/gi, '画图服务'], [/\bH3\b/g, '视频模型']];
+const plain = s => PLAIN.reduce((a, [re, to]) => a.replace(re, to), String(s ?? ''));
 function friendly(msg) {
   const m = String(msg || '');
   if (!TECH.test(m)) return m;
   RECENT_ERR.push({ at: new Date().toLocaleString('zh-CN'), page: document.querySelector('.page.active')?.id, msg: m.slice(0, 600) }); if (RECENT_ERR.length > 10) RECENT_ERR.shift();
-  if (/还没填 AutoDL 的令牌/.test(m)) return '提交时系统设置里还没填 AI 视频（AutoDL）令牌，这次没发出去、也没扣费。填好令牌后删掉重新生成';
-  if (/还没填 MiniMax/.test(m)) return '系统设置里还没填 MiniMax Key，这一步没法做';
-  if (/要先填阿里百炼 Key/.test(m)) return m;
-  if (/LivePortrait 已经被百炼下线|对口型用「.*」，但系统设置里还没填|WaveSpeed 对口型已经去掉了/.test(m)) return m.replace(/^数字人对口型失败（[^）]*）：/, '');
+  if (/还没填 (AutoDL 的令牌|视频服务令牌)/.test(m)) return '提交时系统设置里还没填视频服务令牌，这次没发出去、也没扣费。填好令牌后删掉重新生成';
+  if (/还没填(的)? ?(MiniMax|画图服务)/.test(m)) return '系统设置里还没填画图服务密钥，这一步没法做';
+  if (/要先填(阿里百炼 Key|AI 服务密钥)/.test(m)) return plain(m);
+  if (/(LivePortrait|照片说话) 已经被|对口型用「.*」，但系统设置里还没填|对口型已经去掉了/.test(m)) return plain(m.replace(/^数字人对口型失败（[^）]*）：/, ''));
   if (/（40[13]）|\(40[13]\)|Key|令牌|权限|access denied|Unauthorized|Invalid API/i.test(m)) return 'AI 服务的账号或权限有问题，请联系管理员检查系统设置';
   if (/（429）|Throttling|余额|欠费|quota|Arrearage|insufficient/i.test(m)) return 'AI 服务繁忙或额度不够了，请稍后再试；一直这样请联系管理员';
   if (/timeout|fetch failed|ECONN|socket|网络/i.test(m)) return '网络不稳定，请检查网络后重试';
@@ -55,8 +63,8 @@ function friendly(msg) {
   return 'AI 服务暂时出错了，请稍后重试；一直这样请点左下角「意见反馈」';
 }
 // 卡片上的报错：通俗的一句 + 可展开的详情（方便截图给技术支持）
-const errHtml = msg => { const f = friendly(msg); return f === String(msg || '') ? esc(f) : `${esc(f)}<details class="errdetail"><summary>查看详情</summary>${esc(msg)}</details>`; };
-function toast(m, ms = 2800) { const t = $('#toast'); if (!document.querySelector('#page-settings.active')) m = friendly(m); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+const errHtml = msg => { const f = friendly(msg); return f === String(msg || '') ? esc(f) : `${esc(f)}<details class="errdetail"><summary>查看详情</summary>${esc(plain(msg))}</details>`; };
+function toast(m, ms = 2800) { const t = $('#toast'); m = document.querySelector('#page-settings.active') ? plain(m) : friendly(m); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
 const segVal = id => ($(`#${id} button[aria-pressed="true"]`) || $(`#${id} button`)).dataset.v;
 document.addEventListener('click', e => { const b = e.target.closest('.seg-group button'); if (!b || !b.dataset.v) return; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); b.parentElement.dispatchEvent(new Event('segchange')); });
 const catName = id => S.cats.find(c => c.id === id)?.name || '未分类';
@@ -622,7 +630,7 @@ async function aiReview(btn) {
 }
 function renderAiReview() {
   const r = SD.aiReview, text = SD.paragraphs.map(p => p.text).join('');
-  $('#sAiChecks').innerHTML = !r || r.text !== text ? '' : r.mock ? '<li class="amber">还没填阿里百炼 Key，AI 审读用不了<small>关键词检查照常有效</small></li>'
+  $('#sAiChecks').innerHTML = !r || r.text !== text ? '' : r.mock ? '<li class="amber">还没填 AI 服务密钥，AI 审读用不了<small>关键词检查照常有效</small></li>'
     : r.items.length ? r.items.map(x => `<li class="${x.level}">AI 审读：「${esc(x.quote)}」${esc(x.problem)}<small>${x.suggest ? '可以改成：' + esc(x.suggest) : ''}</small></li>`).join('') : '<li class="ok">AI 审读：按法规意思没发现问题</li>';
 }
 $('#sAiCheck').onclick = e => aiReview(e.target);
@@ -1032,29 +1040,39 @@ async function uploadMany(files) {
 function renderSettings() {
   renderJySettings();
   const c = S.config;
-  $('#setKey').placeholder = c.hasKey ? c.apiKey : 'sk-…'; $('#setKey').value = '';
-  $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen3-vl-plus'; $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
+  $('#setKey').placeholder = c.hasKey ? c.apiKey : '粘贴密钥'; $('#setKey').value = '';
+  $('#setWs').value = c.workspaceId || '';
+  // 模型与备用：只显示功能名和「标准版 / 新版·均衡」这样的名字
+  $('#setSlots').innerHTML = Object.entries(c.slots || {}).map(([k, sl]) => {
+    const opt = cur => sl.options.map(o => `<option value="${esc(o.id)}" ${o.id === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
+    return `<tr><td>${esc(sl.label)}</td><td><select data-slot="${k}" data-part="main">${opt(sl.main)}</select></td><td><select data-slot="${k}" data-part="backup">${opt(sl.backup)}</select></td><td class="small">${sl.usingBackup ? '<span class="flag a">主用调不通，正在用备用</span>' : '<span class="flag g">正常</span>'}</td></tr>`;
+  }).join('');
+  const sysV = g => S.voices.filter(v => v.kind === 'system' && !v.hidden && !v.id.startsWith('qwen3:') && v.gender === g);
+  $('#setVbM').innerHTML = sysV('男').map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join(''); $('#setVbM').value = c.voiceBackup?.male || '';
+  $('#setVbF').innerHTML = sysV('女').map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join(''); $('#setVbF').value = c.voiceBackup?.female || '';
+  $('#vbState').textContent = c.voiceBackup?.on ? '有一部分系统音色已经调不通，配音正在自动用上面选的替补音色。' : '';
   $('#setFont').value = c.font; $('#setFontsDir').value = c.fontsDir || ''; $('#setFfmpeg').value = c.ffmpeg; $('#setFfprobe').value = c.ffprobe;
-  $('#setClone').value = c.cloneModel || 'qwen-audio-3.1-tts-flash';
-  $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.autodlToken || '粘贴令牌（不用加 Bearer）';
-  $('#setH3t2v').value = c.h3.t2v; $('#setH3i2v').value = c.h3.i2v; $('#setH3avatar').value = c.h3.avatar; $('#setH3clip').value = c.h3.clip || ''; $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
+  $('#setAutodl').value = ''; $('#setAutodl').placeholder = c.hasAutodl ? c.autodlToken : '粘贴令牌';
+  $('#setH3Res').value = c.h3Resolution || '768'; $('#setPH3').value = c.prices.h3PerSec;
   $('#setFrameModel').value = c.frameModel || 'MiniMax-H3-Image'; $('#setPFrame').value = c.prices.frame;
-  const LIPHOW = { retalk: '形象的底片，只改嘴，画面最自然', h3_480: '形象照，H3 重新生成整段', h3_768: '形象照，H3 重新生成整段，更清楚' };
+  const LIPHOW = { retalk: '用形象的底片，只改嘴，画面最自然', pixverse: '同上，换一条线路；主线路停用后用它', h3_480: '用形象照重新生成整段说话视频', h3_768: '同上，更清楚' };
   $('#setLipRows').innerHTML = Object.entries(c.lipEngines || {}).map(([k, e]) => `<tr><td><input type="radio" name="setLip" value="${k}" ${k === c.lipEngine ? 'checked' : ''} aria-label="设为默认"></td><td><b>${esc(e.short)}</b><div class="small muted">${esc(LIPHOW[k] || '')}</div>${e.retire ? `<div class="small" style="color:var(--amber)">${esc(e.retire)}</div>` : ''}</td><td class="small">${esc(e.keyName)}${e.ready ? ' <span class="flag g">已填</span>' : ' <span class="flag a">没填</span>'}</td><td><input type="number" step="0.001" min="0" data-lipprice="${k}" value="${e.price}" style="width:90px"></td></tr>`).join('');
-  $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.minimaxKey || '在 platform.minimax.cn → 账户管理 → 接口密钥 里创建';
+  $('#setMinimax').value = ''; $('#setMinimax').placeholder = c.hasMinimax ? c.minimaxKey : '粘贴密钥';
   $('#fbCount').textContent = S.feedbackCount ? `员工一共提了 ${S.feedbackCount} 条` : '还没有反馈';
   $('#aiSpend').textContent = `本月 AI 场景花费（估算）：¥${(S.aiSpend || 0).toFixed(2)}`;
 }
 async function saveCfg() {
-  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, textModel: $('#setText').value, ttsModel: $('#setTts').value, visionModel: $('#setVision').value, asrModel: $('#setAsr').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, lipEngine: $('[name=setLip]:checked')?.value, lipPrices: Object.fromEntries($$('[data-lipprice]').map(i => [i.dataset.lipprice, i.value])), autodlToken: $('#setAutodl').value, h3: { t2v: $('#setH3t2v').value, i2v: $('#setH3i2v').value, avatar: $('#setH3avatar').value, clip: $('#setH3clip').value }, h3Resolution: $('#setH3Res').value, cloneModel: $('#setClone').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value });
+  const slots = {}; $$('[data-slot]').forEach(x => { (slots[x.dataset.slot] ||= {})[x.dataset.part] = x.value; });
+  slots.voiceMale = $('#setVbM').value; slots.voiceFemale = $('#setVbF').value;
+  await api('POST', '/api/config', { apiKey: $('#setKey').value, voice: $('#setVoice').value, slots, workspaceId: $('#setWs').value, frameModel: $('#setFrameModel').value, minimaxKey: $('#setMinimax').value, prices: { frame: $('#setPFrame').value, h3PerSec: $('#setPH3').value }, lipEngine: $('[name=setLip]:checked')?.value, lipPrices: Object.fromEntries($$('[data-lipprice]').map(i => [i.dataset.lipprice, i.value])), autodlToken: $('#setAutodl').value, h3Resolution: $('#setH3Res').value, font: $('#setFont').value, fontsDir: $('#setFontsDir').value, ffmpeg: $('#setFfmpeg').value, ffprobe: $('#setFfprobe').value });
   toast('已保存'); await refresh();
 }
 $$('[data-savecfg]').forEach(b => b.onclick = saveCfg);
-$('#btnClearKey').onclick = async () => { if (!confirm('清除 API Key？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
-$('#btnClearMinimax').onclick = async () => { if (!confirm('清除 MiniMax Key？')) return; await api('POST', '/api/config', { clearMinimax: true }); refresh(); };
-$('#btnClearAutodl').onclick = async () => { if (!confirm('清除 AutoDL 令牌？')) return; await api('POST', '/api/config', { clearAutodl: true }); refresh(); };
-$('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案接口正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
-$('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); $('#testOut').textContent = '配音接口正常'; } catch (e) { $('#testOut').textContent = e.message; } };
+$('#btnClearKey').onclick = async () => { if (!confirm('清除 AI 服务密钥？')) return; await api('POST', '/api/config', { clearKey: true }); refresh(); };
+$('#btnClearMinimax').onclick = async () => { if (!confirm('清除画图服务密钥？')) return; await api('POST', '/api/config', { clearMinimax: true }); refresh(); };
+$('#btnClearAutodl').onclick = async () => { if (!confirm('清除视频服务令牌？')) return; await api('POST', '/api/config', { clearAutodl: true }); refresh(); };
+$('#btnTestText').onclick = async () => { $('#testOut').textContent = '测试中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/text'); $('#testOut').textContent = '文案正常，AI 回复：' + r.reply; } catch (e) { $('#testOut').textContent = e.message; } };
+$('#btnTestTts').onclick = async () => { $('#testOut').textContent = '生成试听中…'; try { if ($('#setKey').value) await saveCfg(); const r = await api('POST', '/api/test/tts', { text: '养鸡的朋友注意了，这几天降温，有三件事今天就要做。', voice: $('#setVoice').value }); const a = $('#ttsAudio'); a.src = r.url; a.classList.remove('hide'); a.play(); $('#testOut').textContent = '配音正常'; } catch (e) { $('#testOut').textContent = e.message; } };
 $('#btnTestFf').onclick = async () => { $('#ffOut').textContent = '测试中…'; try { await saveCfg(); const r = await api('POST', '/api/test/ffmpeg'); $('#ffOut').textContent = `${r.version}　字幕功能：${r.subtitles ? '有' : '没有'}　看下面的图，中文能正常显示就没问题：`; $('#ffImg').src = r.image; $('#ffImg').classList.remove('hide'); } catch (e) { $('#ffOut').textContent = e.message; } };
 
 go('batch');
@@ -1425,7 +1443,6 @@ $('#cRec').onclick = async () => {
     mr.start();
   } catch (err) { toast('打不开麦克风：' + err.message + '。可以先用手机录好，再点「上传录音文件」', 6000); }
 };
-$('#aAdd').onclick = async () => { try { await api('POST', '/api/voices/add', { model: $('#aModel').value, voice: $('#aVoice').value, name: $('#aName').value }); toast('已添加'); ['aModel', 'aVoice', 'aName'].forEach(i => $('#' + i).value = ''); refresh(); } catch (e) { toast(e.message, 5000); } };
 
 /* =========================================================
    数字人形象
@@ -1659,7 +1676,6 @@ if (window.desktop?.info) desktop.info().then(i => {
 });
 
 // 「添加其它系统音色」要填模型名，属于系统配置，放到系统设置页最后
-{ const sv = $('#addSysVoice'); if (sv) { sv.style.marginTop = '16px'; $('#page-settings').appendChild(sv); } }
 
 // ---------- 试用反馈 ----------
 $('#fbBtn').onclick = () => {

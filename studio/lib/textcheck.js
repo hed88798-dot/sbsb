@@ -30,7 +30,7 @@ closed：人的嘴是不是闭着。
 另外给出字幕所在的纵向范围 band（0 是画面顶端，1 是底端，例如 [0.72, 0.8]），所有帧都没字幕就写 null。
 只输出 JSON：{"frames":[{"i":0,"text":false,"front":true,"closed":true}],"band":null}` }
   ];
-  const models = [...new Set([cfg.visionWorking, cfg.visionModel, ...VISION_FALLBACK].filter(Boolean))];
+  const models = [...new Set([cfg.visionWorking, cfg.visionModel, cfg.visionBackup, ...VISION_FALLBACK].filter(Boolean))];
   for (const model of models) {
     try {
       const r = await post(cfg, '/compatible-mode/v1/chat/completions', { model, messages: [{ role: 'user', content }], temperature: 0.1 });

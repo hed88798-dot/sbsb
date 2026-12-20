@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { post, chat, parseJson, guessRole } from './ai.js';
 import { CATS, ROLES, PROFILE, roleKey, roleName, SUB_HINTS } from './taxonomy.js';
 
-export const VISION_FALLBACK = ['qwen3-vl-plus', 'qwen3-vl-flash', 'qwen-vl-max', 'qwen-vl-plus'];
+export const VISION_FALLBACK = ['qwen3-vl-plus', 'qwen3.7-plus', 'qwen3.8-flash']; // qwen3-vl-flash、qwen-vl-max、qwen-vl-plus 已于 2026-10-10 下线
 const pickOne = (v, list, dflt = '') => list.includes(v) ? v : dflt;
 const pickMany = (v, list) => [...new Set((Array.isArray(v) ? v : []).map(String).filter(x => list.includes(x)))];
 const ROLE_NAMES = ROLES.map(r => r.name);
@@ -46,7 +46,7 @@ export async function profile(cfg, jpgFiles, { fileName, duration, isImage, prod
 - quality：${PROFILE.quality.join('/')}（清晰稳定=好，有轻微抖动或模糊=可用，明显问题=凑合）
 只输出 JSON：{"name":"","desc":"","cat":"","sub":"","animal":"","stage":"","product":"","shotSize":"","camera":"","time":"","season":"","people":"","uses":[],"useNote":"","tags":[],"risks":[],"riskNote":"","quality":""}` });
   // 业务空间 Key 不一定开通了每个视觉模型：设置里的模型没权限时，自动换下一个试，用通的记住
-  const models = [...new Set([cfg.visionWorking, cfg.visionModel, ...VISION_FALLBACK].filter(Boolean))];
+  const models = [...new Set([cfg.visionWorking, cfg.visionModel, cfg.visionBackup, ...VISION_FALLBACK].filter(Boolean))];
   const denied = [];
   for (const model of models) {
     try {

@@ -58,7 +58,26 @@ async function download(url, out) {
 // 合成一句话。entry 是音色库里的一条
 // 百炼偶尔会临时出错（比如 500「Receive batching backend response failed」、限流 429、网络断开），等一下再试就好
 const TRANSIENT = /（5\d\d）|（429）|batching|backend|Throttling|timeout|timed out|fetch failed|ECONNRESET|socket|下载配音失败/i;
+// 千问3 配音的系统音色在平台停用（报模型不存在）后，自动换成设置里同性别的替补音色，这次运行期间都直接用替补
+const GONE = /Model not exist|model[_ ]?not[_ ]?found|ModelNotFound|does not exist|Model access denied|Unpurchased|deprecated|已下线|不存在/i;
+export const VOICE_BACKUP = { 男: 'cosy:sanshu', 女: 'cosy:yuan' };
+export const ttsFallen = { on: false };
+export function backupVoice(cfg, entry) {
+  const id = entry.gender === '男' ? (cfg.voiceBackupMale || VOICE_BACKUP.男) : (cfg.voiceBackupFemale || VOICE_BACKUP.女);
+  const v = SYSTEM_VOICES.find(x => x.id === id && x.engine !== 'qwen3');
+  return v || SYSTEM_VOICES.find(x => x.engine !== 'qwen3' && x.gender === (entry.gender || '女')) || SYSTEM_VOICES.find(x => x.engine !== 'qwen3');
+}
 export async function synth(cfg, entry, text, outFile) {
+  if (entry.engine === 'qwen3' && ttsFallen.on) entry = backupVoice(cfg, entry);
+  try { return await synthRetry(cfg, entry, text, outFile); }
+  catch (e) {
+    if (entry.engine !== 'qwen3' || !GONE.test(e.message)) throw e;
+    console.warn('这套系统音色调不通，改用替补音色：' + e.message);
+    const r = await synthRetry(cfg, backupVoice(cfg, entry), text, outFile);
+    ttsFallen.on = true; return r;
+  }
+}
+async function synthRetry(cfg, entry, text, outFile) {
   const waits = [2000, 5000, 12000];
   for (let k = 0; ; k++) {
     try { return await synthOnce(cfg, entry, text, outFile); }

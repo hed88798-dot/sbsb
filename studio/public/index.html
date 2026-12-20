@@ -203,13 +203,6 @@
           <div class="row"><button class="btn primary" id="dGo">生成这个声音</button><span class="small muted" id="dMsg"></span></div>
           <audio id="dAudio" controls class="hide" style="margin-top:10px;width:100%"></audio>
         </div>
-        <div class="panel" id="addSysVoice"><h3>添加其它系统音色</h3>
-          <p class="hint">百炼还有很多系统音色（比如 qwen-audio、CosyVoice 系列）。在百炼控制台的音色列表里找到模型名和音色名，填在这里就能用。</p>
-          <label class="field"><span>模型</span><input type="text" id="aModel" placeholder="例如：qwen-audio-3.1-tts-flash"></label>
-          <label class="field"><span>音色名</span><input type="text" id="aVoice" placeholder="例如：longanhuan_v3.1"></label>
-          <label class="field"><span>显示名字</span><input type="text" id="aName" placeholder="例如：龙安欢"></label>
-          <button class="btn" id="aAdd">添加</button>
-        </div>
       </div>
     </section>
 
@@ -233,7 +226,7 @@
           </div>
           <label class="field" style="margin-top:12px"><span>自己描述画面（可不填；填了就按这段描述生成，上面的选项只作参考）</span><textarea class="plain" rows="3" id="gcDesc" placeholder="例如：在猪舍过道里，半身，左手扶着栏杆，侧后方能看到几头猪在吃料，下午自然光"></textarea></label>
           <div class="row"><button class="btn tiny" id="gcPolish">AI 润色描述</button><span class="small muted" id="gcPolishMsg">没写的话，AI 会按上面的选项先写一段，你再改</span></div>
-          <p class="hint keep" id="gcHint" style="margin-top:10px">用这个形象的照片当参考，MiniMax H3 生成一段人对着镜头、准备说话的视频。生成好后进「待审核」，你看过觉得像本人、产品没走样，再点通过。</p>
+          <p class="hint keep" id="gcHint" style="margin-top:10px">用这个形象的照片当参考，AI 生成一段人对着镜头、准备说话的视频。生成好后进「待审核」，你看过觉得像本人、产品没走样，再点通过。</p>
           <div class="row"><button class="btn primary" id="gcGo">开始生成</button><button class="btn" id="gcCancel">收起</button><span class="small muted" id="gcCost"></span></div>
         </div>
         <div class="seg-group" id="pdFilter" style="margin:14px 0 10px"><button data-v="ok" aria-pressed="true">能用的</button><button data-v="review">待审核</button><button data-v="gen">生成中 / 失败</button><button data-v="off">停用的</button></div>
@@ -359,7 +352,7 @@
           </div>
           <div class="step-foot" style="margin-top:14px"><span class="small muted" id="gCost"></span><button class="btn primary" id="gGo">开始生成</button></div>
         </div>
-        <div class="panel"><div class="spread"><h3>生成记录</h3><span class="small muted" id="gCount2"></span></div><p class="hint">用 MiniMax H3 生成，一般几分钟。可以离开这个页面，生成好的会自动放进素材库，来源标「AI 生成」。</p><div id="gList"></div></div>
+        <div class="panel"><div class="spread"><h3>生成记录</h3><span class="small muted" id="gCount2"></span></div><p class="hint">AI 生成，一般几分钟。可以离开这个页面，生成好的会自动放进素材库，来源标「AI 生成」。</p><div id="gList"></div></div>
       </div>
     </section>
 
@@ -382,35 +375,36 @@
         </div>
         <div class="small muted" id="jyStatus" style="margin-top:8px"></div>
         <div class="row" style="margin-top:12px"><button class="btn primary" id="setJySave">保存</button><button class="btn" id="setJyScan">现在找一下剪映导出的成片</button></div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>阿里云百炼</h3><p class="hint">Key 只保存在这台电脑的 data 文件夹里。</p>
+      <div class="panel" style="margin-bottom:16px"><h3>AI 服务</h3><p class="hint">密钥只保存在这台电脑的 data 文件夹里，不会上传。不知道填什么请联系管理员。</p>
         <div class="grid2f">
-          <label class="field" style="margin:0"><span>API Key（北京地域）</span><input type="password" id="setKey" autocomplete="off"></label>
+          <label class="field" style="margin:0"><span>AI 服务密钥（文案、配音、看图、改嘴型）</span><div class="row"><input type="password" id="setKey" autocomplete="off"><button class="btn" id="btnClearKey">清除</button></div></label>
           <label class="field" style="margin:0"><span>默认音色</span><select id="setVoice"></select></label>
-          <label class="field" style="margin:0"><span>文案模型</span><input type="text" id="setText"></label>
-          <label class="field" style="margin:0"><span>配音模型</span><input type="text" id="setTts"></label>
-          <label class="field" style="margin:0"><span>看素材的模型（AI 填素材档案）</span><input type="text" id="setVision"></label>
-          <label class="field" style="margin:0"><span>语音转文字模型（参考视频）</span><input type="text" id="setAsr"></label>
+          <label class="field" style="margin:0"><span>视频服务令牌（生成视频、照片生成数字人）</span><div class="row"><input type="password" id="setAutodl" autocomplete="off"><button class="btn" id="btnClearAutodl">清除</button></div></label>
+          <label class="field" style="margin:0"><span>画图服务密钥（「先出首帧」画首帧）</span><div class="row"><input type="password" id="setMinimax" autocomplete="off"><button class="btn" id="btnClearMinimax">清除</button></div></label>
+          <label class="field" style="margin:0"><span>工作空间 ID（改嘴型备用线路用，可不填）</span><input type="text" id="setWs" autocomplete="off"></label>
         </div>
-        <div class="row" style="margin-top:14px"><button class="btn primary" data-savecfg>保存</button><button class="btn" id="btnTestText">测试文案接口</button><button class="btn" id="btnTestTts">试听配音</button><button class="btn" id="btnClearKey">清除 Key</button></div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" data-savecfg>保存</button><button class="btn" id="btnTestText">测试文案</button><button class="btn" id="btnTestTts">试听配音</button></div>
         <div class="small muted" id="testOut" style="margin-top:10px"></div><audio id="ttsAudio" controls class="hide" style="margin-top:8px"></audio>
       </div>
-      <div class="panel" style="margin-bottom:16px"><h3>AI 视频（MiniMax H3 · AutoDL）</h3>
-        <p class="hint">AI 补画面、AI 生成素材、数字人口播的视频都用 MiniMax H3 生成，走 AutoDL.Art 的接口；「先出首帧」的首帧图片用 MiniMax-H3-Image，走 MiniMax 官方接口。令牌在 <b>autodl.art → 令牌管理</b> 里创建，<b>分组选 ComfyUI</b>。工作流 ID 在 AutoDL.Art 对应工作流页面右侧抽屉里能看到，一般不用改。单价只用来估算，以 AutoDL 账单为准。</p>
-        <label class="field"><span>AutoDL 令牌（生成视频用）</span><div class="row"><input type="password" id="setAutodl" placeholder="粘贴令牌（不用加 Bearer）"><button class="btn" id="btnClearAutodl">清除</button></div></label>
-        <label class="field"><span>MiniMax Key（画首帧用：MiniMax-H3-Image）</span><div class="row"><input type="password" id="setMinimax" placeholder="在 platform.minimax.cn → 账户管理 → 接口密钥 里创建"><button class="btn" id="btnClearMinimax">清除</button></div></label>
+      <div class="panel" style="margin-bottom:16px"><h3>模型与备用</h3>
+        <p class="hint">每项功能有一个主用、一个备用。主用调不通（比如平台停用了）时，系统自动改用备用，不用手动处理；也可以在这里直接换主用。</p>
+        <table class="plain slottable"><thead><tr><th>功能</th><th>主用</th><th>备用</th><th>状态</th></tr></thead><tbody id="setSlots"></tbody></table>
+        <div class="grid2f" style="margin-top:12px">
+          <label class="field" style="margin:0"><span>部分系统音色停用后，男声换成</span><select id="setVbM"></select></label>
+          <label class="field" style="margin:0"><span>女声换成</span><select id="setVbF"></select></label>
+        </div>
+        <div class="small muted" id="vbState" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button></div>
+      </div>
+      <div class="panel" style="margin-bottom:16px"><h3>AI 视频</h3>
         <div class="grid2f">
-          <label class="field" style="margin:0"><span>文生视频的工作流</span><input type="text" id="setH3t2v"></label>
-          <label class="field" style="margin:0"><span>用图生成视频的工作流（产品图、首帧）</span><input type="text" id="setH3i2v"></label>
-          <label class="field" style="margin:0"><span>H3 对口型的工作流</span><input type="text" id="setH3avatar"></label>
-          <label class="field" style="margin:0"><span>生成数字人底片的工作流（要无字幕版）</span><input type="text" id="setH3clip"></label>
-          <label class="field" style="margin:0"><span>清晰度</span><select id="setH3Res"><option value="768">768p（推荐）</option><option value="480">480p（快、便宜）</option></select></label>
-          <label class="field" style="margin:0"><span>视频单价（元/秒）</span><input type="number" step="0.01" min="0" id="setPH3"></label>
-          <label class="field" style="margin:0"><span>画首帧的模型（MiniMax）</span><select id="setFrameModel"><option value="MiniMax-H3-Image">MiniMax-H3-Image（画质好）</option><option value="MiniMax-H3-Image-Highspeed">MiniMax-H3-Image-Highspeed（快）</option></select></label>
+          <label class="field" style="margin:0"><span>清晰度</span><select id="setH3Res"><option value="768">高清（推荐）</option><option value="480">标清（快、便宜）</option></select></label>
+          <label class="field" style="margin:0"><span>视频单价（元/秒，只用来估算）</span><input type="number" step="0.01" min="0" id="setPH3"></label>
+          <label class="field" style="margin:0"><span>画首帧</span><select id="setFrameModel"><option value="MiniMax-H3-Image">画质优先</option><option value="MiniMax-H3-Image-Highspeed">速度优先</option></select></label>
           <label class="field" style="margin:0"><span>首帧单价（元/张，只用来估算）</span><input type="number" step="0.01" min="0" id="setPFrame"></label>
-          <label class="field" style="margin:0"><span>复刻声音用的配音模型（百炼）</span><input type="text" id="setClone"></label>
         </div>
         <h3 style="margin-top:18px">数字人对口型</h3>
-        <p class="hint">数字人出镜的句子要把嘴型对上配音。下面是能用的几种方式，选一个当默认；出片时可以单条换，做好的视频也能在「更多 → 换对口型方式再出一版」里换一种，同一条视频对比效果、用时和花费。</p>
+        <p class="hint">数字人出镜的句子要把嘴型对上配音。选一种当默认；出片时可以单条换，做好的视频也能在「更多 → 换对口型方式再出一版」里换一种，对比效果、用时和花费。</p>
         <table class="plain liptable"><thead><tr><th>默认</th><th>方式</th><th>要用</th><th>单价（元/秒）</th></tr></thead><tbody id="setLipRows"></tbody></table>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
       <div class="panel keytest"><h3>视频合成</h3>

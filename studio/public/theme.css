@@ -200,3 +200,5 @@ table.batch tr.detail td{background:#FAFBFC}
 .qc.bad{background:var(--seal-soft);color:var(--seal)}
 .qc.ok{background:var(--green-soft);color:#3F7A12}
 .liptable{margin-top:6px} .liptable td{vertical-align:middle} .liptable td:first-child,.liptable th:first-child{width:48px;text-align:center}
+.slottable select{width:100%;min-width:140px} .slottable td{vertical-align:middle}
+.field .row{flex-wrap:nowrap} .field .row input{flex:1;min-width:0}

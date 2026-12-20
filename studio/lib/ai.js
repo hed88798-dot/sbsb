@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { run } from './ff.js';
 import { synth, findVoice } from './voices.js';
+import { backupOf, isGone, fallen } from './models.js';
 
 const BASE = process.env.DASHSCOPE_BASE || 'https://dashscope.aliyuncs.com'; // 只在本地测试时改
 const NATURE = {
@@ -11,7 +12,20 @@ const NATURE = {
 };
 const BANDS = { '15-30': [15, 30], '30-60': [30, 60], '60-90': [60, 90] };
 
+// 主用模型调不通（下线、没开通）时自动换备用再试；之后这次运行都直接用备用
 export async function post(cfg, url, body) {
+  const want = body?.model;
+  if (want && fallen[want]) body = { ...body, model: fallen[want] };
+  try { return await postOnce(cfg, url, body); }
+  catch (e) {
+    const b = want && !fallen[want] && backupOf(cfg, want);
+    if (!b || !isGone(e.status, e.message)) throw e;
+    console.warn(`模型 ${want} 调不通，改用备用 ${b}：${e.message}`);
+    const r = await postOnce(cfg, url, { ...body, model: b });
+    fallen[want] = b; return r;
+  }
+}
+async function postOnce(cfg, url, body) {
   const res = await fetch(BASE + url, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
@@ -22,7 +36,7 @@ export async function post(cfg, url, body) {
   let json; try { json = JSON.parse(text); } catch { json = null; }
   if (!res.ok) {
     const msg = json?.error?.message || json?.message || text.slice(0, 300);
-    throw new Error(`百炼接口返回错误（${res.status}）：${msg}`);
+    const e = new Error(`百炼接口返回错误（${res.status}）：${msg}`); e.status = res.status; throw e;
   }
   return json;
 }
@@ -173,7 +187,7 @@ export async function reviewCompliance(cfg, { text, product, nature }) {
 
 // 参考视频转文字（通义千问语音识别，最长 5 分钟、10MB）
 export async function asr(cfg, audioFile) {
-  if (!cfg.apiKey) throw new Error('模拟模式下不能转文字，请先在「设置」里填写百炼 API Key');
+  if (!cfg.apiKey) throw new Error('模拟模式下不能转文字，请先在「设置」里填写 AI 服务密钥');
   const b64 = fs.readFileSync(audioFile).toString('base64');
   const r = await post(cfg, '/compatible-mode/v1/chat/completions', {
     model: cfg.asrModel || 'qwen3-asr-flash', stream: false,
