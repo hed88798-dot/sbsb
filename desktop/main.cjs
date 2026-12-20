@@ -84,7 +84,7 @@ async function startServer() {
 // ---------- 窗口 ----------
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 920, minWidth: 1100, minHeight: 700, show: false, backgroundColor: '#f5f4f0',
+    width: 1440, height: 920, minWidth: 1100, minHeight: 700, show: false, backgroundColor: '#F4F7FB',
     title: '企业成片工作台', icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, spellcheck: false }
   });

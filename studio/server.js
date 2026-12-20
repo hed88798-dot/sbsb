@@ -24,7 +24,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL, VOICE_BACKUP, ttsFallen } from './lib/voices.js';
 
-export const VERSION = '3.9.2';
+export const VERSION = '3.9.3';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 

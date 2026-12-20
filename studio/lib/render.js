@@ -218,7 +218,7 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
 
   // 5. 字幕、批准文号、AI 标识，合成最终视频
   onStep('加字幕、合成', 88);
-  const approval = cfg.showApproval === false ? '' : product && job.nature !== 'kepu' ? product.approval : (product && job.showApproval ? product.approval : '');
+  const approval = ''; // 成片角落不再显示批准文号（正规出片不能有）
   const pack = job.pack || {};
   const manual = Array.isArray(pack.flowerWords);
   const flowerKeys = pack.flower === false ? null : manual ? pack.flowerWords : [product?.short, product?.name, ...FLOWER_TERMS].filter(Boolean);

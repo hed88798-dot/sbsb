@@ -117,11 +117,7 @@ export async function exportDraft(cfg, job, { root, product, musicFile }) {
       }
     }
   }
-  // 批准文号：左下角小字，整条都在
-  if (job.approvalText) {
-    const tm = textMaterial(job.approvalText, { size: 4.5, bold: false, border: true }), sp = speed(); M.texts.push(tm); M.speeds.push(sp);
-    appr.push(seg(tm.id, 0, t, { refs: [sp.id], clip: { x: -0.5, y: -0.9 }, renderIndex: 4 }));
-  }
+  // 批准文号不再放进成片（正规出片不能有），老视频导出时也不放
   d.duration = US(t);
   d.tracks = [track('video', '画面', vSegs), track('audio', '配音', aSegs), ...(bSegs.length ? [track('audio', '背景音乐', bSegs)] : []), track('text', '字幕', tSegs), ...(appr.length ? [track('text', '批准文号', appr)] : [])];
 

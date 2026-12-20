@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.9.2';
+const APP_VERSION = '3.9.3';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -891,7 +891,7 @@ function aiBadge(m) {
   if (a.state === 'queued') return '<span class="flag n">排队等 AI 看画面</span>';
   if (a.state === 'running') return '<span class="flag a">AI 正在看画面…</span>';
   if (a.state === 'failed') return `<span class="flag r">AI 没填成功，可以手填或再试</span><div class="small" style="color:var(--seal,#b0413e);margin-top:4px;line-height:1.5">原因：${errHtml(a.error)}</div>`;
-  if (a.state === 'done') return m.status === 'ok' ? '<span class="flag g">AI 填过 · 已确认</span>' : `<span class="flag a">AI 已填草稿${a.mock ? '（示例）' : ''}，请核对</span>${a.model ? `<div class="small muted">看画面用的：${esc(a.model)}</div>` : ''}`;
+  if (a.state === 'done') return m.status === 'ok' ? '<span class="flag g">AI 填过 · 已确认</span>' : `<span class="flag a">AI 已填草稿${a.mock ? '（示例）' : ''}，请核对</span>`;
   return m.status === 'ok' ? '' : '<span class="flag n">还没填</span>';
 }
 function profileFields(m, wide) {
@@ -1965,12 +1965,14 @@ async function saveSched(card) {
   if (!v('at')) return;
   await api('POST', '/api/schedule', { id: card.dataset.pl, at: new Date(v('at')).getTime(), account: v('account'), title: v('title'), topics: v('topics') });
 }
+let PL_T = null;
+$('#planList').addEventListener('input', e => { const card = e.target.closest('.plitem'); if (!card || !['title', 'topics'].includes(e.target.dataset.pf)) return; clearTimeout(PL_T); PL_T = setTimeout(() => saveSched(card).then(() => { const j = S.jobs.find(x => x.id === card.dataset.pl); if (j?.schedule) Object.assign(j.schedule, { title: card.querySelector('[data-pf="title"]').value, topics: card.querySelector('[data-pf="topics"]').value }); }).catch(() => {}), 600); });
 $('#planList').addEventListener('change', async e => { const card = e.target.closest('.plitem'); if (!card || !e.target.dataset.pf) return; try { await saveSched(card); if (['at', 'account'].includes(e.target.dataset.pf)) refresh(); } catch (err) { toast(err.message); } });
 $('#planList').addEventListener('click', async e => {
   const b = e.target.closest('[data-pa]'); if (!b) return; const card = b.closest('[data-pl]'), id = card.dataset.pl, j = S.jobs.find(x => x.id === id);
   try {
     if (b.dataset.pa === 'add') { const t = new Date(Date.now() + 86400000); t.setHours(12, 0, 0, 0); await api('POST', '/api/schedule', { id, at: t.getTime(), account: j.account || S.accounts[0]?.id }); return refresh(); }
-    if (b.dataset.pa === 'meta') { b.disabled = true; b.textContent = '正在写…'; const r = await api('POST', '/api/publish/meta', { id }); card.querySelector('[data-pf="title"]').value = r.title; card.querySelector('[data-pf="topics"]').value = r.topics; b.disabled = false; b.textContent = 'AI 写标题话题'; return; }
+    if (b.dataset.pa === 'meta') { b.disabled = true; b.textContent = '正在写…'; const r = await api('POST', '/api/publish/meta', { id }); card.querySelector('[data-pf="title"]').value = r.title; card.querySelector('[data-pf="topics"]').value = r.topics; await saveSched(card); b.disabled = false; b.textContent = 'AI 写标题话题'; toast('标题和话题写好了，已保存'); return refresh(); }
     if (b.dataset.pa === 'copy') { const t = `${card.querySelector('[data-pf="title"]').value}\n${card.querySelector('[data-pf="topics"]').value}`.trim(); if (!t) return toast('标题和话题还是空的'); await saveSched(card); try { await navigator.clipboard.writeText(t); toast('已复制，到平台粘贴就行'); } catch { toast('复制没成功，可以手动选中复制'); } return; }
     if (b.dataset.pa === 'done') { await saveSched(card); await api('POST', '/api/publish', { id, account: card.querySelector('[data-pf="account"]').value }); toast('已登记发布，过两三天记得回来填数据'); return refresh(); }
     if (b.dataset.pa === 'clear') { await api('POST', '/api/schedule', { id, clear: true }); return refresh(); }
