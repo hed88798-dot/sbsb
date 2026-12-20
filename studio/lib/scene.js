@@ -66,6 +66,19 @@ export async function polish(cfg, { text, catName, sub, animal, productName }) {
   return { prompt: out.trim().replace(/^["“]|["”]$/g, ''), mock: false };
 }
 
+// 数字人底片的画面描述润色：人要正对镜头、嘴不被挡、不说话、动作小，后面才能对口型
+export async function polishAvatar(cfg, { text, scene, pose, action, shot, duration }) {
+  const raw = String(text || '').trim() || `${scene || '养殖场'}，${pose || '站着'}，${action || '讲解'}，${shot || '半身'}`;
+  const fallback = `${shot || '半身'}，固定机位。地点：${scene || '养殖场'}，日常光线，背景清楚。人物${pose || '站着'}，正对镜头，${raw}。动作幅度小，安静看着镜头，偶尔点头眨眼。`;
+  if (!cfg.apiKey) return { prompt: fallback + '（模拟模式：填 Key 后由 AI 润色）', mock: true };
+  const out = await chat(cfg, [
+    { role: 'system', content: `你是数字人底片的提示词编辑。底片是一段${duration || 10}秒的竖屏真人视频，之后会把人的嘴型换成配音，所以：人物必须正对或接近正对镜头、脸和嘴始终清楚没遮挡、不说话、动作幅度小、镜头固定或极慢推进，不能转身、走出画面、低头太久。
+把用户的简单描述润色成一段 60–160 字的中文画面描述，写清楚：地点和背景、景别、人物姿势和手上动作、光线（日常自然光）、镜头怎么拍。风格是手机实拍、纪实。不要写人物长相和衣服（参考照片会定），不要写台词，不要出现引号，不要写「柔光」「电影感」之类的词。只输出描述本身。` },
+    { role: 'user', content: `用户描述：${raw}${scene ? `\n地点：${scene}` : ''}${pose ? `\n姿势：${pose}` : ''}${action ? `\n在做什么：${action}` : ''}${shot ? `\n景别：${shot}` : ''}` }
+  ]);
+  return { prompt: out.trim().replace(/^["“]|["”]$/g, ''), mock: false };
+}
+
 // 文生视频：MiniMax H3（AutoDL.Art）直接按提示词生成。都没填（既没百炼 Key 也没 AutoDL 令牌）时走模拟
 const videoMock = cfg => !cfg.autodlToken && !cfg.apiKey;
 export async function submitT2V(cfg, { prompt, duration, resolution }) {

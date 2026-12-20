@@ -21,7 +21,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.4.1';
+export const VERSION = '3.5.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -169,6 +169,15 @@ function finishItem(it, { product, nature, pool, batch }) {
   it.amber = checks.filter(c => c.level === 'amber').map(c => c.title);
   it.secs = plan.estSeconds(it.paragraphs);
   return it;
+}
+// 素材够不够这批用：通用素材能切出的镜头数，和这批每条要的镜头数比
+function gapNote(batch) {
+  if (!batch.length) return '';
+  const general = materials.filter(m => m.status === 'ok' && m.cat !== 'product' && m.type !== 'image');
+  const shots = general.reduce((a, m) => a + (m.type === 'video' ? Math.max(1, Math.floor(m.duration / plan.SHOT_BUCKET)) : 1), 0);
+  const need = Math.round(batch.reduce((a, it) => a + (it.segments?.length || 0), 0) / batch.length);
+  const gap = shots < need * 2 ? `素材库里的通用素材只能切出约 ${shots} 个不同镜头，而每条视频要 ${need} 个左右，这批视频之间画面会大量重复。建议多传一些企业实拍（鸡舍、饮水、喂料、人员操作等），每段 10 秒以上更好。` : '';
+  return gap;
 }
 function overlapAll(items) {
   for (const it of items) {
@@ -328,7 +337,7 @@ function createJob(body) {
     mode: body.mode || null, avatarMode: ['mix', 'full', 'ends'].includes(body.avatarMode) ? body.avatarMode : 'none', presenterId: body.presenterId || null,
     shotSet: plan.shotSetOf(segments, materials), status: 'queued', progress: 0, step: '排队中', createdAt: Date.now(), mock: !config.apiKey,
     checks: check(script, product, body.nature).filter(c => c.level !== 'ok').map(c => c.title), confirmedRisk: body.confirmedRisk || null,
-    review: body.review || config.review.mode === 'all' ? 'pending' : null, pack: normPack(body.pack) };
+    review: null, pack: normPack(body.pack) };
   jobs.push(job); save('jobs', jobs); pump(); return job;
 }
 
@@ -875,22 +884,34 @@ const routes = {
   // AI 想选题：按产品、季节、动物，避开选题库和文案库里已有的
   'POST /api/topics/suggest': async body => {
     const product = productById(body.productId), month = new Date().getMonth() + 1;
+    const nature = ['kepu', 'yinliu', 'daihuo'].includes(body.nature) ? body.nature : 'kepu';
+    const n = Math.min(10, Math.max(1, Math.round(Number(body.count) || 5)));
+    if (nature === 'daihuo' && !product) throw new Error('带货选题要围绕具体产品，先在「围绕哪个产品」里选一个');
     const season = month <= 2 || month === 12 ? '冬季' : month <= 5 ? '春季' : month <= 8 ? '夏季' : '秋季';
     const have = topics.map(t => t.title).slice(0, 60);
+    // 不同目的，切入方向不一样
+    const HOW = {
+      kepu: '科普选题：讲清一个养殖户真实会遇到的问题——为什么会这样、怎么判断、怎么做。重在实用和专业感，让人觉得有收获、愿意关注。不推产品、不提药名。',
+      yinliu: '引流选题：先抓住注意力——反常识的说法、扎心的损失、常见的误区、能引起争论或共鸣的话题，让人想停下来看、想评论、想私信问。只抛问题或留悬念，不直接卖货。',
+      daihuo: '带货选题：从养殖户遇到的具体场景和麻烦切入（什么季节、什么症状、什么损失），自然过渡到这个产品怎么用来解决，适合挂小黄车。不夸大疗效、不承诺治愈，用法用量以说明书为准。'
+    };
     let list = [];
     if (config.apiKey) {
       try {
-        const out = await ai.chat(config, [{ role: 'system', content: '你是兽药企业的短视频策划。给养殖户做短视频选题：贴近当季养殖实际问题，接地气，能引起养殖户共鸣。不夸大疗效、不承诺治愈、不以兽医专家身份推荐。只输出 JSON 数组：[{"title":"选题（15字内）","angle":"怎么讲（一句话）","nature":"kepu|yinliu|daihuo","animal":"鸡/鸭/猪/牛/羊"}]，给 10 个。' },
+        const out = await ai.chat(config, [{ role: 'system', content: `你是兽药企业的短视频策划，给养殖户做短视频选题，贴近当季养殖实际问题，接地气。${HOW[nature]}不以兽医专家身份推荐。只输出 JSON 数组：[{"title":"选题（15字内）","angle":"怎么讲（一句话）","animal":"鸡/鸭/猪/牛/羊"}]，正好 ${n} 个，彼此角度不要重复。` },
           { role: 'user', content: `现在是${season}（${month}月）。产品：${product ? `${product.name}，适用：${product.animals || ''}，功能：${(product.claims || product.function || '').toString().slice(0, 200)}` : '不限'}。${body.hint ? '方向：' + String(body.hint).slice(0, 100) : ''}\n已经有的选题（别重复）：${have.join('；')}` }], { temperature: 0.9 });
         list = ai.parseJson(out);
       } catch (e) { console.error('topics suggest', e.message); }
     }
     if (!Array.isArray(list) || !list.length) {
-      const a = animalsOfText('', product)[0] || '猪';
-      list = [[`${season}${a}场最容易忽视的3件事`, '列三个常见疏忽，各说怎么做', 'kepu'], [`${a}不爱吃料，先查这几样`, '从饮水、温度、料槽讲起', 'kepu'], [`换季${a}群应激怎么减少`, '讲换季管理要点', 'kepu'], [`新手养${a}常犯的错`, '反常识开头', 'yinliu'], [`${a}场饮水怎么管`, '水线、水温、清洁', 'kepu'], [`老养殖户的${season}经验`, '讲故事', 'yinliu']]
-        .map(([title, angle, nature]) => ({ title, angle, nature, animal: a }));
+      const a = animalsOfText('', product)[0] || '猪', pn = product?.short || product?.name || '';
+      list = ({
+        kepu: [[`${season}${a}场最容易忽视的3件事`, '列三个常见疏忽，各说怎么做'], [`${a}不爱吃料，先查这几样`, '从饮水、温度、料槽讲起'], [`换季${a}群应激怎么减少`, '讲换季管理要点'], [`${a}场饮水怎么管`, '水线、水温、清洁'], [`${season}${a}舍通风和保温怎么兼顾`, '先说错误做法再讲对的']],
+        yinliu: [[`新手养${a}常犯的错`, '反常识开头'], [`老养殖户的${season}经验`, '讲故事'], [`这个习惯一年亏好几千`, '算一笔损失账'], [`${a}场里最贵的不是饲料`, '抛问题留悬念'], [`你家${a}是不是也这样`, '说中常见症状引评论']],
+        daihuo: [[`${season}${a}群应激，${pn}怎么用`, '场景切入，讲清用法用量'], [`${a}采食下降时试试${pn}`, '先讲症状再讲产品'], [`${pn}混饮的正确比例`, '讲用法用量和休药期'], [`用了${pn}之后注意这几点`, '使用注意事项'], [`为什么老养殖户备着${pn}`, '讲使用场景']]
+      })[nature].map(([title, angle]) => ({ title, angle, animal: a }));
     }
-    return { list: list.slice(0, 10).map(x => ({ title: String(x.title || '').slice(0, 40), angle: String(x.angle || '').slice(0, 120), nature: ['kepu', 'yinliu', 'daihuo'].includes(x.nature) ? x.nature : 'kepu', animal: String(x.animal || '').slice(0, 6) })), season };
+    return { list: list.slice(0, n).map(x => ({ title: String(x.title || '').slice(0, 40), angle: String(x.angle || '').slice(0, 120), nature, animal: String(x.animal || '').slice(0, 6) })), season };
   },
   // ---------- 试用反馈：员工点右下角「反馈」写的意见，连同当时在哪个页面、最近的报错一起存下来 ----------
   'POST /api/feedback': async body => {
@@ -903,6 +924,7 @@ const routes = {
     fs.appendFileSync(path.join(DATA, '试用反馈.txt'), line);
     return { ok: true, n: fb.length };
   },
+  'POST /api/clips/polish': async body => scene.polishAvatar(config, { text: body.text, scene: body.scene, pose: body.pose, action: body.action, shot: body.shotSize, duration: body.duration }),
   'POST /api/clips/gen': async body => {
     const pr = presenterById(body.presenterId); if (!pr) throw new Error('先选数字人形象');
     const scene_ = String(body.scene || '').trim() || '养殖场', pose = String(body.pose || '站着'), action = String(body.action || '讲解'), shot = String(body.shotSize || '半身');
@@ -913,7 +935,15 @@ const routes = {
     const count = Math.min(4, Math.max(1, Number(body.count) || 1)), sec = Math.min(15, Math.max(5, Math.round(Number(body.duration) || 10)));
     // 写成「分镜脚本」的样子，并明确「没有台词」：H3 会把提示词里像句子的话当台词念出来，还在画面上配字幕
     const extra = String(body.extra || '').trim().replace(/[「」"“”]/g, '');
-    const prompt = [
+    const desc = String(body.desc || '').trim().replace(/[「」"“”]/g, '').slice(0, 600);
+    // 自己写了画面描述：以描述为准，只保留「像本人、不说话、没字幕」这几条硬要求
+    const prompt = desc ? [
+      `【画面】竖屏 9:16，真人实拍。${desc}`,
+      `【人物】角色A就是参考图1里的人，长相、发型、衣服和参考图1一致${prod ? '；角色A手里拿着参考图2里的产品，产品包装和参考图2一致，正面朝向镜头' : ''}。脸部清楚、正对或接近正对镜头，嘴部没有遮挡。`,
+      `【台词】无。角色A全程闭着嘴，不说话。`,
+      `【声音】只有现场环境声，没有人声、没有旁白、没有音乐。`,
+      `【画面干净】画面上只有人物和场景本身。`
+    ].join('\n') : [
       `【画面】竖屏 9:16，真人实拍，手机固定机位，${shot}，镜头全程不动。地点：${scene_}，日常光线，背景清楚。`,
       `【人物】角色A就是参考图1里的人，长相、发型、衣服和参考图1一致${prod ? '；角色A手里拿着参考图2里的产品，产品包装和参考图2一致，正面朝向镜头，拿在胸前' : ''}。${extra ? '补充：' + extra + '。' : ''}`,
       `【动作】0–${sec} 秒：角色A${pose}，正对镜头，安静地看着镜头，偶尔眨眼、轻轻点头，${action === '手拿产品' ? '双手稳稳拿着产品' : action === '讲解' ? '手自然放在身前' : action}，身体基本不动。`,
@@ -923,7 +953,7 @@ const routes = {
     ].join('\n');
     const made = [];
     for (let k = 0; k < count; k++) {
-      const id = newId('c'), c = { id, presenterId: pr.id, file: `c_${id}.mp4`, name: `${scene_}·${pose}·${action}`, scene: scene_, pose, action, shotSize: shot, productId: prod?.id || null,
+      const id = newId('c'), c = { id, presenterId: pr.id, file: `c_${id}.mp4`, name: desc ? `${scene_}·自定义` : `${scene_}·${pose}·${action}`, scene: scene_, pose, action, shotSize: shot, productId: prod?.id || null,
         uses: action === '手拿产品' ? ['产品', '用法'] : ['开头', '痛点', '知识点', '结尾'], source: 'AI 生成', status: 'generating', createdAt: Date.now() + k, duration: sec, prompt, cost: 0 };
       try {
         const r = await scene.submitVideoRefs(config, { imageFiles: [path.join(AVATAR_DIR, pr.image), prodImg && path.join(MEDIA, prodImg.file)].filter(Boolean), prompt, duration: sec });
@@ -1081,9 +1111,7 @@ const routes = {
     const items = (body.items || []).filter(it => it.segments?.length);
     if (!items.length) throw new Error('没有勾选要合成的视频');
     const batchId = newId('b');
-    const rv = config.review, order = items.map((_, k) => k).sort(() => Math.random() - 0.5);
-    const toReview = new Set(rv.mode === 'all' ? order : rv.mode === 'sample' ? order.slice(0, rv.n) : []);
-    const created = items.map((it, k) => createJob({ ...it, review: toReview.has(k), confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, pack: Array.isArray(it.flowerWords) ? { ...(body.pack || {}), flowerWords: it.flowerWords } : body.pack, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
+    const created = items.map((it, k) => createJob({ ...it, confirmedRisk: it.red?.length ? { at: Date.now(), items: it.red } : null, title: body.titlePrefix ? `${body.titlePrefix}_${k + 1}` : it.title, pack: Array.isArray(it.flowerWords) ? { ...(body.pack || {}), flowerWords: it.flowerWords } : body.pack, productId: body.productId, nature: body.nature, mode: body.mode, batchId }));
     return { batchId, count: created.length };
   },
   'POST /api/batch': async body => {
@@ -1131,17 +1159,29 @@ const routes = {
     // 用数字人的那几条，配音换成这个形象绑定的默认音色（形象和声音对得上）
     const prv = presenterById(body.presenterId)?.voice;
     if (prv) batch.forEach(it => { if (it.avatarMode !== 'none') it.voice = prv; });
-    await limitAll(batch, 4, (it, i) => planItem(it, { product, nature, usage, seed: i * 5 + jobs.length }));
+    // 分两步：第一步只出文案（检查、相似度），人看过改过再第二步配画面
+    const copyOnly = body.stage === 'copy';
+    if (copyOnly) batch.forEach(it => { it.segments = []; it.shotSet = []; it.shotOverlap = { v: 0, with: '' }; });
+    else await limitAll(batch, 4, (it, i) => planItem(it, { product, nature, usage, seed: i * 5 + jobs.length }));
     batch.forEach(it => finishItem(it, { product, nature, pool, batch }));
     if (config.apiKey) await limitAll(batch, 4, async it => { try { const r = await ai.reviewCompliance(config, { text: it.paragraphs.map(p => p.text).join(''), product, nature }); for (const x of r.items) (x.level === 'red' ? it.red : it.amber).push(`AI 审读：「${x.quote}」${x.problem}${x.suggest ? '（可改成：' + x.suggest + '）' : ''}`); } catch {} });
-    overlapAll(batch);
     const skipped = accs.filter(a => !eligible.includes(a)).map(a => `${PLATS[a.plat]} · ${a.name}`);
-    const general = materials.filter(m => m.status === 'ok' && m.cat !== 'product' && m.type !== 'image');
-    const shots = general.reduce((a, m) => a + (m.type === 'video' ? Math.max(1, Math.floor(m.duration / plan.SHOT_BUCKET)) : 1), 0);
-    const need = Math.round(batch.reduce((a, it) => a + it.segments.length, 0) / batch.length);
-    const gap = shots < need * 2 ? `素材库里的通用素材只能切出约 ${shots} 个不同镜头，而每条视频要 ${need} 个左右，这批视频之间画面会大量重复。建议多传一些企业实拍（鸡舍、饮水、喂料、人员操作等），每段 10 秒以上更好。` : '';
-    return { items: batch, mock: !config.apiKey, skipped, gap: gap };
+    if (copyOnly) { batch.forEach(it => { it.keep = !it.red.length && it.textSim.v < 0.6; }); return { items: batch, mock: !config.apiKey, skipped, gap: '', stage: 'copy' }; }
+    overlapAll(batch);
+    return { items: batch, mock: !config.apiKey, skipped, gap: gapNote(batch) };
   },
+  // 第二步：给勾选的文案配画面
+  'POST /api/batch/plan': async body => {
+    const product = productById(body.productId), nature = body.nature || 'daihuo';
+    const items = body.items || [], usage = plan.usageFrom(jobs), pool = libraryPool();
+    const todo = items.filter(it => it.keep);
+    if (!todo.length) throw new Error('先勾选要做的文案');
+    await limitAll(todo, 4, (it, i) => planItem(it, { product, nature, usage, seed: i * 5 + jobs.length }));
+    items.forEach(it => { if (!it.segments?.length) { it.segments = []; it.shotSet = []; } finishItem(it, { product, nature, pool, batch: items }); });
+    overlapAll(items.filter(it => it.segments.length));
+    return { items, gap: gapNote(todo) };
+  },
+
   // 批量里改了某一条：重新配画面并重新算相似度
   'POST /api/batch/replan': async body => {
     const product = productById(body.productId), nature = body.nature || 'daihuo';
@@ -1155,11 +1195,12 @@ const routes = {
       const [c] = await getVersions(body, { count: 1, avoid, seed: Date.now() % 97 });
       items[i] = { ...items[i], title: c.title, paragraphs: c.paragraphs, refSim: c.refSim };
     }
-    if (!body.keepShots) await planItem(items[i], { product, nature, usage, seed: Date.now() % 50 });
+    if (body.copyOnly) { items[i].segments = []; items[i].shotSet = []; }
+    else if (!body.keepShots) await planItem(items[i], { product, nature, usage, seed: Date.now() % 50 });
     else items[i].shotSet = plan.shotSetOf(items[i].segments, materials);
     const pool = libraryPool();
     items.forEach(it => { delete it.keep; finishItem(it, { product, nature, pool, batch: items }); });
-    overlapAll(items);
+    overlapAll(items.filter(it => it.segments?.length)); items.forEach(it => { it.shotOverlap = it.shotOverlap || { v: 0, with: '' }; if (it.keep === undefined) it.keep = !it.red.length && it.textSim.v < 0.6; });
     items.forEach((it, k) => { if (body.keeps && body.keeps[k] !== undefined && k !== i) it.keep = body.keeps[k]; });
     return { items };
   },
@@ -1275,17 +1316,34 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'PUT' && url.pathname === '/api/presenters') {
       const q = url.searchParams;
-      if (q.get('consent') !== '1') return sendJson(res, 400, { error: '请先确认已拿到照片本人的书面授权' });
+      if (q.get('consent') !== '1') { req.resume(); return req.on('end', () => sendJson(res, 400, { error: '请先确认已拿到本人做数字人的书面授权' })); }
       const id = newId('pr'), src = path.join(AVATAR_DIR, id + '_src' + (path.extname(q.get('file') || '') || '.jpg')), img = `${id}.jpg`, thumb = `${id}_thumb.jpg`;
       await new Promise((resolve, reject) => { const w = fs.createWriteStream(src); req.pipe(w); w.on('finish', resolve); w.on('error', reject); });
       try {
         const dims = (await run(config.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', src])).trim().split('x').map(Number);
-        if (!(dims[0] >= 400 && dims[1] >= 400)) throw new Error('照片太小了，宽和高都要在 400 像素以上');
+        if (!(dims[0] >= 400 && dims[1] >= 400)) throw new Error('照片或视频太小了，宽和高都要在 400 像素以上');
+        // 直接传的是视频底片：取一帧当形象照（AI 生成更多底片时用它做参考），视频本身存成第一段底片
+        const isVideo = /\.(mp4|mov|m4v|webm|avi|mkv)$/i.test(src) || /^video\//.test(String(q.get('type') || ''));
+        let firstClip = null;
+        if (isVideo) {
+          const dur = await (await import('./lib/ff.js')).duration(config, src);
+          if (dur < 3) throw new Error('底片太短了，至少要 3 秒，建议 10–30 秒');
+          if (Math.min(dims[0], dims[1]) < 480) throw new Error('底片清晰度太低，短边至少 480 像素，建议 720p 以上');
+          const frame = path.join(AVATAR_DIR, id + '_frame.jpg');
+          await run(config.ffmpeg, ['-y', '-ss', Math.min(1, dur / 2).toFixed(2), '-i', src, '-frames:v', '1', '-q:v', '2', frame]);
+          const cid = newId('c'), cfile = `c_${cid}${path.extname(src).toLowerCase()}`;
+          fs.renameSync(src, path.join(AVATAR_DIR, cfile));
+          const info = await probeClip(cfile);
+          firstClip = { id: cid, presenterId: id, file: cfile, ...info, name: String(q.get('fname') || '').replace(/\.[^.]+$/, '') || '实拍底片', scene: '', pose: '', action: '讲解', shotSize: '', uses: ['开头', '痛点', '知识点', '结尾'], source: '真人实拍', status: 'ok', createdAt: Date.now(), consentAt: Date.now() };
+          await run(config.ffmpeg, ['-y', '-i', frame, '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', '-q:v', '2', path.join(AVATAR_DIR, img)]);
+          fs.rmSync(frame, { force: true });
+        } else
         // 统一成竖屏 720×1280，人物居中，生成的数字人视频也是竖屏
         await run(config.ffmpeg, ['-y', '-i', src, '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', '-q:v', '2', path.join(AVATAR_DIR, img)]);
         await run(config.ffmpeg, ['-y', '-i', path.join(AVATAR_DIR, img), '-vf', 'scale=240:-2', path.join(AVATAR_DIR, thumb)]);
         const p = { id, name: String(q.get('name') || '').trim() || '数字人', note: String(q.get('note') || ''), image: img, thumb, consent: { at: Date.now(), text: '已确认获得本人书面授权' }, createdAt: Date.now(), wasLandscape: dims[0] > dims[1] };
         presenters.push(p); save('presenters', presenters);
+        if (firstClip) { clips.push(firstClip); save('clips', clips); }
         return sendJson(res, 200, p);
       } finally { try { fs.unlinkSync(src); } catch {} }
     }

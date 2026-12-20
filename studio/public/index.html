@@ -13,7 +13,7 @@
   <aside class="rail">
     <div class="brand">
       <img class="brand-logo" src="/logo-mark.png" alt="">
-      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.4</span></small></div>
+      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.5</span></small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group">制作</div>
@@ -148,7 +148,6 @@
 
     <!-- ============ 成片 ============ -->
     <section class="page" id="page-videos">
-      <div id="reviewBox"></div>
       <div class="row" style="margin-bottom:14px"><select id="vAccount" style="width:auto"></select><span class="small muted" id="vCount"></span></div>
       <div class="vgrid" id="vGrid"></div>
     </section>
@@ -219,6 +218,8 @@
             <label class="field" style="margin:0"><span>一次生成几段（挑好的留）</span><select id="gcCount"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
             <label class="field" style="margin:0"><span>补充要求（可不填）</span><input type="text" id="gcExtra" placeholder="例如：穿深蓝色工作服，身后有料线"></label>
           </div>
+          <label class="field" style="margin-top:12px"><span>自己描述画面（可不填；填了就按这段描述生成，上面的选项只作参考）</span><textarea class="plain" rows="3" id="gcDesc" placeholder="例如：在猪舍过道里，半身，左手扶着栏杆，侧后方能看到几头猪在吃料，下午自然光"></textarea></label>
+          <div class="row"><button class="btn tiny" id="gcPolish">AI 润色描述</button><span class="small muted" id="gcPolishMsg">没写的话，AI 会按上面的选项先写一段，你再改</span></div>
           <p class="hint keep" id="gcHint" style="margin-top:10px">用这个形象的照片当参考，MiniMax H3 生成一段人对着镜头、准备说话的视频。生成好后进「待审核」，你看过觉得像本人、产品没走样，再点通过。</p>
           <div class="row"><button class="btn primary" id="gcGo">开始生成</button><button class="btn" id="gcCancel">收起</button><span class="small muted" id="gcCost"></span></div>
         </div>
@@ -227,12 +228,12 @@
       </div>
       <div class="two">
         <div class="panel"><h3>添加形象</h3>
-          <p class="hint">先上传一张正面半身照建立形象（人物居中、光线均匀、嘴巴没有遮挡，最好竖着拍）。之后在形象里不断加「底片」：不同场景、站着坐着、手拿产品，底片越多，出片越不重样。</p>
+          <p class="hint keep">两种方式都行：传一张正面半身照（人物居中、光线均匀、嘴巴没遮挡，最好竖着拍），或者直接传一段已经拍好的真人底片视频（10–30 秒，人正对镜头、不说话）。传视频的话，它直接就是第一段能用的底片。之后可以继续加底片，或用 AI 生成更多。</p>
           <label class="field"><span>名字</span><input type="text" id="prName" placeholder="例如：小王（技术服务）"></label>
           <label class="field"><span>备注（可不填）</span><input type="text" id="prNote" placeholder="例如：适合讲养殖知识"></label>
           <label class="row small" style="margin-bottom:10px"><input type="checkbox" id="prConsent" style="width:auto">已拿到本人同意做数字人的书面授权</label>
-          <button class="btn primary" id="prUpload">选择照片</button><span class="small muted" id="prMsg"></span>
-          <input type="file" id="prFile" accept="image/*" class="hide">
+          <button class="btn primary" id="prUpload">选择照片或底片视频</button><span class="small muted" id="prMsg"></span>
+          <input type="file" id="prFile" accept="image/*,video/*" class="hide">
         </div>
 
       </div>
@@ -263,8 +264,10 @@
           <button class="btn primary" id="tpAdd">存进选题库</button></div>
         <div class="panel"><h3>AI 帮我想选题</h3>
           <label class="field"><span>围绕哪个产品</span><select id="tpProd"></select></label>
+          <div class="grid2f" style="gap:10px;margin-bottom:10px"><div><div class="q">做成什么视频</div><div class="seg-group" id="tpSugNature"><button data-v="kepu" aria-pressed="true">科普</button><button data-v="yinliu">引流</button><button data-v="daihuo">带货</button></div><div class="small muted" id="tpSugNote" style="margin-top:6px"></div></div>
+            <label class="field" style="margin:0"><span>想几个</span><input type="number" id="tpCount" min="1" max="10" step="1" value="5"></label></div>
           <label class="field"><span>想往哪个方向（可不填）</span><input type="text" id="tpHint" placeholder="例如：母猪产后、羔羊腹泻、夏季热应激"></label>
-          <button class="btn" id="tpSuggest">想 10 个选题</button>
+          <button class="btn" id="tpSuggest">想选题</button>
           <div id="tpSug" style="margin-top:12px"></div></div>
       </div>
       <div class="panel"><div class="spread"><h3>选题库</h3><div class="seg-group" id="tpFilter"><button data-v="todo" aria-pressed="true">待做</button><button data-v="done">做过的</button><button data-v="all">全部</button></div></div>
@@ -401,8 +404,6 @@
         </div>
         <label class="field" style="margin-top:10px"><span>WaveSpeed Key</span><div class="row"><input type="password" id="setWavespeed" placeholder="粘贴 Key（不用加 Bearer）"><button class="btn" id="btnClearWavespeed">清除</button></div></label>
         <div class="row" style="margin-top:12px"><button class="btn primary" data-savecfg>保存</button><span class="small muted" id="aiSpend"></span></div></div>
-      <div class="panel" style="margin-bottom:16px"><h3>出片审看</h3><p class="hint">批量出片后，哪些要有人看一遍再发。</p>
-        <div class="row"><select id="setReview" style="width:auto"><option value="sample">抽检：每批随机看几条</option><option value="all">全检：每条都看</option><option value="none">不审看</option></select><label class="row small">每批抽 <input type="number" id="setReviewN" min="1" style="width:70px"> 条</label><button class="btn primary" data-savecfg>保存</button></div></div>
       <div class="panel keytest"><h3>视频合成</h3>
         <div class="grid2f">
           <label class="field" style="margin:0"><span>字幕字体</span><input type="text" id="setFont"></label>
