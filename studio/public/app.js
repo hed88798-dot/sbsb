@@ -1,5 +1,5 @@
 /* 企业成片工作台 · 前端 */
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '3.4.0';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = v => Math.round((v || 0) * 100) + '%';
@@ -240,7 +240,7 @@ $('#bNature').addEventListener('click', e => { const b = e.target.closest('.pick
 $('#bAccs').addEventListener('change', renderBatchCfg);
 $('#bCount').addEventListener('segchange', renderBatchCfg);
 $('#bAvatar').addEventListener('segchange', renderBatchCfg);
-$('#sAvatar').addEventListener('segchange', () => { renderAvatarNote(); if (SD.segments.length) renderShots(); });
+$('#sAvatar').addEventListener('segchange', () => { renderAvatarNote(); if (SD.segments.length) { if (segVal('sAvatar') === 'full' || SD.planNote?.startsWith('纯数字人')) assignShots(); else renderShots(); } });
 // 换了数字人形象：配音换成这个形象绑定的默认音色
 $('#sPresenter').onchange = () => { const pr = S.presenters.find(p => p.id === $('#sPresenter').value); if (pr?.voice && segVal('sAvatar') !== 'none' && voiceById(pr.voice)) { $('#sVoice').value = pr.voice; toast(`配音换成了这个形象的默认音色：${voiceById(pr.voice).name}`); } renderAvatarNote(); if (SD.segments.length) renderShots(); };
 const avatarSecs = () => { const m = segVal('sAvatar'); return Math.round(SD.segments.filter(s => isAv(s, m)).reduce((a, s) => a + segSecs(s), 0)); };
@@ -255,7 +255,7 @@ function renderAvatarNote() {
   $('#sPresenterWrap').classList.toggle('hide', m === 'none');
   const how = { none: '', mix: '在分镜表里可以逐个镜头切换「数字人 / 素材」。', full: '每一句都由数字人出镜讲。' }[m];
   const pr = S.presenters.find(p => p.id === $('#sPresenter').value);
-  $('#sAvatarNote').textContent = m === 'none' ? '' : !S.presenters.length ? '还没有数字人形象，先去「数字人」里添加。' : `${how}${avatarCost(pr?.id, secs)}。`;
+  $('#sAvatarNote').textContent = m === 'none' ? '' : !S.presenters.length ? '还没有数字人形象，先去「数字人」里添加。' : SD.segments.length ? `${how}${avatarCost(pr?.id, secs)}。` : how;
 }
 
 $('#bGen').onclick = async () => {
@@ -304,6 +304,24 @@ function splitText(t) {
   if (best < 0) best = Math.round(mid);
   return [t.slice(0, best), t.slice(best)];
 }
+// 选拆分位置：点哪个字，就从这个字后面断开。默认标出靠中间的逗号
+function askCut(text) {
+  return new Promise(resolve => {
+    const def = splitText(text)[0].length, w = document.createElement('div'); let at = def;
+    w.className = 'askmask';
+    w.innerHTML = `<div class="askbox cutbox" role="dialog" aria-modal="true"><label>点一个字，从它后面拆开</label>
+      <div class="cuttext">${[...text].map((ch, i) => `<span data-c="${i + 1}">${esc(ch)}</span>`).join('')}</div>
+      <div class="small muted cutprev"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-a="0">取消</button><button class="btn primary" data-a="1">拆开</button></div></div>`;
+    document.body.appendChild(w);
+    const show = () => { w.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('cut', +x.dataset.c === at)); w.querySelector('.cutprev').textContent = `前：${text.slice(0, at)}　｜　后：${text.slice(at)}`; };
+    show();
+    w.addEventListener('click', e => {
+      const c = e.target.closest('[data-c]'); if (c) { if (+c.dataset.c < text.length) { at = +c.dataset.c; show(); } return; }
+      const btn = e.target.closest('[data-a]'); if (btn) { w.remove(); resolve(btn.dataset.a === '1' ? at : null); } else if (e.target === w) { w.remove(); resolve(null); }
+    });
+  });
+}
 function shotCtx(key) {
   const p = key.split(':');
   if (p[0] === 'b') { const i = +p[1], it = BT.items[i], k = +p[2]; return { segs: it.segments, k, productId: BT.params.productId, account: it.account, done: () => replan(i, { keepShots: true }), redraw: () => renderBatchResult(), gap: () => batchGap(it, k) }; }
@@ -341,7 +359,8 @@ async function onShotAction(e) {
       c.segs[c.k] = { ...seg, ...(await repick(seg, c.k)), visual: v }; toast('按新的画面要求重新配了');
     }
     if (act === 'split') {
-      const [x, y] = splitText(s.text);
+      const at = await askCut(s.text); if (at == null) { b.disabled = false; return; }
+      const x = s.text.slice(0, at), y = s.text.slice(at);
       c.segs.splice(c.k, 1, { ...s, text: x }, { ...s, text: y, materialId: null, reason: '' });
       c.segs[c.k + 1] = { ...c.segs[c.k + 1], ...(await repick(c.segs[c.k + 1], c.k + 1)) }; toast('拆成了两个镜头，后一个重新配了画面');
     }
@@ -532,6 +551,27 @@ $('#sParas').addEventListener('click', async e => {
   const rw = e.target.closest('[data-rw]');
   if (rw) { rw.disabled = true; const i = +rw.dataset.i; try { const r = await api('POST', '/api/rewrite', { text: SD.paragraphs[i].text, mode: rw.dataset.rw, productId: $('#sProduct').value }); if (r.mock) toast('模拟模式下不会改写，填写 Key 后可用'); SD.paragraphs[i].text = r.text; renderParas(); } catch (err) { toast(err.message, 5000); rw.disabled = false; } }
 });
+// 文案段落：光标处按回车拆成两段，段首按退格和上一段合并（输入法打字时不触发）
+function paraKeys(host, attr, locate, rerender) {
+  host.addEventListener('keydown', e => {
+    const t = e.target.closest(`[${attr}]`); if (!t || e.isComposing || e.keyCode === 229) return;
+    const { list, k, sel } = locate(t.getAttribute(attr)), p = list[k];
+    const a = t.selectionStart, b = t.selectionEnd;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const head = t.value.slice(0, a).trim(), tail = t.value.slice(b).trim();
+      if (!head || !tail) return toast('把光标放在要断开的字后面，再按回车');
+      p.text = head; list.splice(k + 1, 0, { ...p, text: tail, issues: [], changed: false });
+      rerender(); const n = host.querySelector(sel(k + 1)); if (n) { n.focus(); n.setSelectionRange(0, 0); }
+    } else if (e.key === 'Backspace' && a === 0 && b === 0 && k > 0) {
+      e.preventDefault();
+      const prev = list[k - 1], at = prev.text.length; prev.text += t.value; list.splice(k, 1);
+      rerender(); const n = host.querySelector(sel(k - 1)); if (n) { n.focus(); n.setSelectionRange(at, at); }
+    }
+  });
+}
+paraKeys($('#sParas'), 'data-sp', v => ({ list: SD.paragraphs, k: +v, sel: i => `[data-sp="${i}"]` }), renderParas);
+paraKeys($('#bResult'), 'data-bp', v => { const [i, k] = v.split(':').map(Number); return { list: BT.items[i].paragraphs, k, sel: j => `[data-bp="${i}:${j}"]` }; }, () => renderBatchResult());
 $('#sAddPara').onclick = () => { SD.paragraphs.push({ role: '痛点', text: '' }); renderParas(); };
 $('#sSaveLib').onclick = async () => { try { await api('POST', '/api/library', { paragraphs: SD.paragraphs, productId: $('#sProduct').value, nature: sNature() }); toast('已存进文案库'); refresh(); } catch (e) { toast(e.message); } };
 let ckT; function scheduleCheck() { clearTimeout(ckT); ckT = setTimeout(runCheck, 350); }
@@ -543,12 +583,28 @@ async function runCheck() {
   $('#sChecks').innerHTML = `<li class="ok">全文 ${n} 字，配音约 ${Math.round(n / 4.5)} 秒</li>` +
     (sv >= 0.6 ? `<li class="amber">和文案库里的一条很像（${pct(sv)}）<small>「${esc(r.sim.with)}…」平台可能判为同质化，建议换个开头或说法</small></li>` : `<li class="ok">和文案库最像的一条相似度 ${pct(sv)}</li>`) +
     r.items.map(c => `<li class="${c.level}">${esc(c.title)}<small>${esc(c.detail || '')}${c.law ? '　依据：' + esc(c.law) : ''}</small></li>`).join('');
+  renderAiReview();
 }
+// AI 审读：结果挂在这段文案上，文案改了就作废
+async function aiReview(btn) {
+  const text = SD.paragraphs.map(p => p.text).join('');
+  if (SD.aiReview && SD.aiReview.text === text) return renderAiReview();
+  if (btn) { btn.disabled = true; btn.textContent = 'AI 正在审…'; }
+  try { const r = await api('POST', '/api/check/ai', { text, productId: $('#sProduct').value, nature: sNature() }); SD.aiReview = { text, ...r }; renderAiReview(); }
+  catch (err) { toast(err.message, 5000); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'AI 按法规再审一遍'; } }
+}
+function renderAiReview() {
+  const r = SD.aiReview, text = SD.paragraphs.map(p => p.text).join('');
+  $('#sAiChecks').innerHTML = !r || r.text !== text ? '' : r.mock ? '<li class="amber">还没填阿里百炼 Key，AI 审读用不了<small>关键词检查照常有效</small></li>'
+    : r.items.length ? r.items.map(x => `<li class="${x.level}">AI 审读：「${esc(x.quote)}」${esc(x.problem)}<small>${x.suggest ? '可以改成：' + esc(x.suggest) : ''}</small></li>`).join('') : '<li class="ok">AI 审读：按法规意思没发现问题</li>';
+}
+$('#sAiCheck').onclick = e => aiReview(e.target);
 $('#toStep2').onclick = async () => { if (!SD.paragraphs.some(p => p.text.trim())) return toast('先写点文案'); await assignShots(); goStep(2); };
 $('#sReassign').onclick = assignShots;
 async function assignShots() {
   const b = $('#toStep2'), old = b.textContent; b.disabled = true; b.textContent = S.config.hasKey && S.config.storyboard !== 'rule' ? 'AI 正在读全文、出分镜…' : '正在配画面…';
-  try { const r = await api('POST', '/api/assign', { paragraphs: SD.paragraphs.filter(p => p.text.trim()), productId: $('#sProduct').value, account: $('#sAccount').value, nature: sNature() }); SD.segments = r.segments; SD.planAI = r.ai; SD.planNote = r.note; renderShots(); }
+  try { const r = await api('POST', '/api/assign', { paragraphs: SD.paragraphs.filter(p => p.text.trim()), productId: $('#sProduct').value, account: $('#sAccount').value, nature: sNature(), avatarMode: segVal('sAvatar') }); SD.segments = r.segments; SD.planAI = r.ai; SD.planNote = r.note; renderShots(); }
   finally { b.disabled = false; b.textContent = old; }
 }
 function renderShots() {
@@ -566,13 +622,16 @@ $('#toStep4').onclick = () => goStep(4);
 $('#sListen').onclick = async () => { $('#sListenMsg').textContent = '生成中…'; try { const r = await api('POST', '/api/voices/preview', { text: SD.segments[0]?.text || SD.paragraphs[0]?.text || '你好', id: $('#sVoice').value }); if (r.note) toast(r.note); $('#sAudio').src = r.url; $('#sAudio').classList.remove('hide'); $('#sAudio').play(); $('#sListenMsg').textContent = ''; } catch (e) { $('#sListenMsg').textContent = e.message; } };
 function renderSummary() {
   const text = SD.paragraphs.map(p => p.text).join(''), n = text.replace(/\s/g, '').length;
-  const am = segVal('sAvatar'), nAv = SD.segments.filter(s => isAv(s, am)).length, withM = SD.segments.filter(s => !isAv(s, am) && s.materialId).length, reds = SD.checks.filter(c => c.level === 'red');
+  const am = segVal('sAvatar'), nAv = SD.segments.filter(s => isAv(s, am)).length, withM = SD.segments.filter(s => !isAv(s, am) && s.materialId).length, reds = allReds();
   $('#sSummary').innerHTML = `<table class="plain"><tbody><tr><td>时长约</td><td>${Math.round(n / 4.5)} 秒，${SD.segments.length} 个镜头（${nAv ? `数字人 ${nAv} 个，` : ''}素材 ${withM} 个${SD.segments.length - nAv - withM ? `，纯色底 ${SD.segments.length - nAv - withM} 个` : ''}）</td></tr><tr><td>发到</td><td>${esc(accName($('#sAccount').value)) || '暂不指定'}</td></tr><tr><td>配音</td><td>${esc(voiceById($('#sVoice').value)?.name || '')}</td></tr>${segVal('sAvatar') !== 'none' ? `<tr><td>数字人</td><td>${esc(S.presenters.find(p => p.id === $('#sPresenter').value)?.name || '未选')} · ${AVATAR[segVal('sAvatar')]}，约 ${avatarSecs()} 秒，${avatarCost($('#sPresenter').value, avatarSecs())}</td></tr>` : ''}</tbody></table>` +
     (reds.length ? `<ul class="ck-list" style="margin-top:10px">${reds.map(c => `<li class="red">${esc(c.title)}</li>`).join('')}</ul><label class="row small" style="margin-top:6px"><input type="checkbox" id="sRiskOk" style="width:auto">我知道有上面这些风险，仍然出片（会记录这次确认）</label>` : '<div class="small" style="color:var(--pine);margin-top:8px">发布前检查没有高风险。</div>');
   if (!$('#sTitle').value) { const p = S.products.find(x => x.id === $('#sProduct').value); $('#sTitle').value = (p?.short || '') + (SD.paragraphs[0]?.text || '').slice(0, 12); }
+  prepFlower(); prepCover();
+  if (S.config.hasKey && SD.aiTried !== text) { SD.aiTried = text; aiReview().then(() => { if (SD.step === 4 && SD.aiReview?.text === text) renderSummary(); }); }
 }
+const allReds = () => { const t = SD.paragraphs.map(p => p.text).join(''); return [...SD.checks.filter(c => c.level === 'red'), ...(SD.aiReview?.text === t ? SD.aiReview.items.filter(x => x.level === 'red').map(x => ({ level: 'red', title: `AI 审读：「${x.quote}」${x.problem}` })) : [])]; };
 $('#sRender').onclick = async () => {
-  const reds = SD.checks.filter(c => c.level === 'red');
+  const reds = allReds();
   if (reds.length && !$('#sRiskOk')?.checked) return toast('有高风险提醒，请先勾选确认，或回到第 1 步改文案');
   try {
     const j = await api('POST', '/api/render', { pack: packOf('#sPack'), title: $('#sTitle').value, productId: $('#sProduct').value, nature: sNature(), voice: $('#sVoice').value, account: $('#sAccount').value, avatarMode: segVal('sAvatar'), presenterId: $('#sPresenter').value, mode: CSg.mode, paragraphs: SD.paragraphs.filter(p => p.text.trim()), segments: SD.segments, confirmedRisk: reds.length ? { at: Date.now(), items: reds.map(c => c.title) } : null });
@@ -582,11 +641,11 @@ $('#sRender').onclick = async () => {
 async function pollSingle() {
   const j = await api('GET', '/api/job?id=' + SD.jobId);
   if (!j) return;
-  $('#sPreview').innerHTML = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls playsinline style="width:100%;max-width:320px;aspect-ratio:9/16;background:#000;border-radius:8px"></video><div class="row" style="margin-top:8px"><a class="btn" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">封面</a>` : ''}<button class="btn" onclick="go('videos')">去成片页</button></div>`
+  $('#sPreview').innerHTML = j.status === 'done' ? `<video src="/outputs/${encodeURIComponent(j.output)}" controls playsinline style="width:100%;max-width:320px;aspect-ratio:9/16;background:#000;border-radius:8px"></video><div class="row" style="margin-top:8px"><a class="btn" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">封面</a>` : ''}<button class="btn tiny" data-coveredit="${j.id}">换封面</button><button class="btn tiny" data-jy="${j.id}">到剪映精修</button><button class="btn" onclick="go('videos')">去成片页</button></div>`
     : j.status === 'failed' ? `<div class="err">${errHtml(j.error)}</div><button class="btn primary" style="margin-top:10px" data-retry="${j.id}">重新合成</button><div class="small muted" style="margin-top:4px">已经配好的句子、生成好的数字人片段会接着用，不重复花钱</div>` : `<div>${esc(j.step || '排队中')}</div><div class="pbar" style="width:100%;background:var(--pine-soft);margin-top:8px"><i style="width:${j.progress || 0}%"></i></div>`;
   if (j.status === 'queued' || j.status === 'running') setTimeout(pollSingle, 1500); else refresh();
 }
-$('#sNew').onclick = () => { Object.assign(SD, { versions: [], paragraphs: [], segments: [], checks: [], max: 1, jobId: null }); $('#sEdit').classList.add('hide'); $('#sTitle').value = ''; $('#sPreview').textContent = '合成后在这里播放。'; goStep(1); };
+$('#sNew').onclick = () => { Object.assign(SD, { versions: [], paragraphs: [], segments: [], checks: [], max: 1, jobId: null, flower: null }); $('#sPack [data-pk="c1"]').value = ''; $('#sPack [data-pk="c2"]').value = ''; $('#sEdit').classList.add('hide'); $('#sTitle').value = ''; $('#sPreview').textContent = '合成后在这里播放。'; goStep(1); };
 
 /* =========================================================
    成片与审看
@@ -608,12 +667,58 @@ function renderVideos() {
       : `<div class="ph">${j.status === 'failed' ? `<span>合成失败</span><span class="small" style="padding:0 10px;text-align:center">${esc(friendly(j.error))}</span><button class="btn tiny primary" data-retry="${j.id}">重新合成</button>` : `<span>${esc(j.step || '排队中')}</span><div class="pbar"><i style="width:${j.progress || 0}%"></i></div>${j.status === 'avatar' ? '<span class="small">可以关掉页面，好了会自动合成</span>' : ''}`}</div>`;
     const rvTag = j.review === 'pending' ? '<span class="flag a">待审看</span>' : j.review === 'passed' ? '<span class="flag g">已审看</span>' : j.review === 'returned' ? '<span class="flag r">已退回</span>' : '';
     return `<div class="vcard">${media}<b title="${esc(j.title)}">${esc(j.title)}</b><div class="small muted">${new Date(j.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${j.duration ? ' · ' + j.duration + ' 秒' : ''}${j.mock ? ' · 模拟' : ''}</div>${j.account ? `<div class="small muted">${esc(accName(j.account))}</div>` : ''}${rvTag}${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}${(j.notes || []).map(n => `<div class="small" style="color:var(--amber)">${esc(n)}</div>`).join('')}
-      ${j.status === 'done' ? videoExtra(j) : ''}
-      <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">封面</a>` : ''}<button class="btn tiny" data-pub="${j.id}">${j.publish ? '改发布' : '登记发布'}</button><button class="btn tiny" data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
+      ${j.status === 'done' ? videoExtra(j) + jyHtml(j) : ''}
+      <div class="row" style="margin-top:8px">${j.status === 'done' ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">封面</a>` : ''}<button class="btn tiny" data-coveredit="${j.id}">换封面</button><button class="btn tiny" data-pub="${j.id}">${j.publish ? '改发布' : '登记发布'}</button><button class="btn tiny" data-met="${j.id}">${j.metrics ? '改数据' : '填数据'}</button>` : ''}<button class="btn tiny" data-deljob="${j.id}">删除</button></div></div>`;
   }).join('') : '<div class="empty" style="grid-column:1/-1">还没有成片。去「批量制作」或「制作视频」出第一条。</div>';
   if (S.jobs.some(j => ['queued', 'running', 'avatar'].includes(j.status)) && !VOPEN.id) { clearTimeout(renderVideos._t); renderVideos._t = setTimeout(async () => { const s = await api('GET', '/api/state'); S.jobs = s.jobs; renderVideos(); }, 1500); }
 }
+// 剪映精修：导出草稿 → 剪映里改 → 剪映导出后自动收回来
+function jyHtml(j) {
+  const st = j.jy?.status;
+  if (st === 'editing') return `<div class="jybox"><span class="flag a">剪映精修中</span><span class="small muted">在剪映里导出后自动换上</span><div class="row" style="margin-top:6px"><button class="btn tiny" data-jyup="${j.id}">手动导入剪映成片</button><button class="btn tiny" data-jycancel="${j.id}">不改了</button></div></div>`;
+  if (st === 'back' && j.originalOutput) return `<div class="jybox"><span class="flag g">已换成剪映版</span><div class="row" style="margin-top:6px"><button class="btn tiny" data-jy="${j.id}">再进剪映改</button><button class="btn tiny" data-jyrevert="${j.id}">用回原片</button></div></div>`;
+  return `<div class="row" style="margin-top:6px"><button class="btn tiny" data-jy="${j.id}">到剪映精修</button></div>`;
+}
+const jyFile = Object.assign(document.createElement('input'), { type: 'file', accept: 'video/mp4,video/quicktime,.mp4,.mov' });
+let jyTarget = null;
+jyFile.onchange = async () => {
+  const f = jyFile.files[0]; jyFile.value = ''; if (!f || !jyTarget) return;
+  toast('正在导入…');
+  try { const r = await fetch('/api/jianying/import?id=' + encodeURIComponent(jyTarget), { method: 'PUT', body: f }); const d = await r.json(); if (!r.ok) throw new Error(d.error || '导入失败'); toast('剪映成片已换上，排期和数据都用新的这条'); refresh(); }
+  catch (err) { toast(err.message, 5000); }
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-jy],[data-jyup],[data-jycancel],[data-jyrevert]'); if (!b) return;
+  try {
+    if (b.dataset.jy) {
+      b.disabled = true; b.textContent = '正在生成草稿…';
+      const r = await api('POST', '/api/jianying/export', { id: b.dataset.jy });
+      jyDone(r); refresh();
+    }
+    if (b.dataset.jyup) { jyTarget = b.dataset.jyup; jyFile.click(); }
+    if (b.dataset.jycancel) { await api('POST', '/api/jianying/cancel', { id: b.dataset.jycancel }); refresh(); }
+    if (b.dataset.jyrevert && confirm('换回系统合成的原片？剪映版会删掉。')) { await api('POST', '/api/jianying/revert', { id: b.dataset.jyrevert }); toast('已用回原片'); refresh(); }
+  } catch (err) { toast(err.message, 7000); b.disabled = false; if (b.dataset.jy) b.textContent = '到剪映精修'; }
+});
+function jyDone(r) {
+  const w = document.createElement('div'); w.className = 'askmask';
+  w.innerHTML = `<div class="askbox" role="dialog" aria-modal="true" style="max-width:520px"><label>草稿已经放进剪映了</label>
+    <ol class="jysteps"><li>打开<b>剪映专业版</b>（已经开着的，回到首页刷新一下草稿列表）</li><li>在首页草稿里找到 <b>${esc(r.name)}</b>，点开</li><li>画面、配音、背景音乐、字幕都分好轨道了，加特效、调花字、改字幕都行</li><li>改好点<b>导出</b>，<b>文件名不要改</b>，导出位置用剪映默认的或系统设置里填的那个文件夹</li><li>导出完一会儿，成片管理里这条会自动换成剪映版，排期和数据跟着走</li></ol>
+    <div class="small muted">没自动换上的话，点这条视频下面的「手动导入剪映成片」，选剪映导出的文件。</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" data-a="1">知道了</button></div></div>`;
+  document.body.appendChild(w); w.addEventListener('click', e => { if (e.target.closest('[data-a]') || e.target === w) w.remove(); });
+}
 $('#vAccount').onchange = renderVideos;
+async function renderJySettings() {
+  $('#setJyDraft').value = S.config.jyDraftDir || ''; $('#setJyExport').value = S.config.jyExportDir || '';
+  try {
+    const r = await api('GET', '/api/jianying/status');
+    $('#setJyDraft').placeholder = r.defaults[0] || '';
+    $('#jyStatus').innerHTML = r.draftRoot ? `<span class="flag g">找到了</span> 草稿会放进：${esc(r.draftRoot)}` : '<span class="flag a">没找到</span> 这台电脑上没找到剪映的草稿文件夹：先装好剪映专业版并打开一次；改过草稿位置的话把路径填在上面';
+  } catch {}
+}
+$('#setJySave').onclick = async () => { try { await api('POST', '/api/config', { jyDraftDir: $('#setJyDraft').value, jyExportDir: $('#setJyExport').value }); toast('已保存'); await refresh(); renderJySettings(); } catch (err) { toast(err.message); } };
+$('#setJyScan').onclick = async () => { try { const r = await api('POST', '/api/jianying/scan'); toast(r.n ? `收回了 ${r.n} 条剪映成片` : '没找到新的剪映成片（只找「剪映精修中」的那几条）'); if (r.n) refresh(); } catch (err) { toast(err.message); } };
 $('#page-videos').addEventListener('click', async e => {
   const r = e.target.closest('[data-rv]'); if (r) { let note = ''; if (r.dataset.rv === 'returned') { note = (await askText('退回原因（可不填）：')) ?? ''; } await api('POST', '/api/review', { id: r.dataset.id, result: r.dataset.rv, note }); toast(r.dataset.rv === 'passed' ? '已通过' : '已退回'); return refresh(); }
   const d = e.target.closest('[data-deljob]'); if (d && confirm('删除这条成片？')) { await api('DELETE', '/api/jobs?id=' + d.dataset.deljob); refresh(); }
@@ -900,6 +1005,7 @@ async function uploadMany(files) {
    设置
    ========================================================= */
 function renderSettings() {
+  renderJySettings();
   const c = S.config;
   $('#setKey').placeholder = c.hasKey ? c.apiKey : 'sk-…'; $('#setKey').value = '';
   $('#setText').value = c.textModel; $('#setTts').value = c.ttsModel; $('#setVision').value = c.visionModel || 'qwen3-vl-plus'; $('#setAsr').value = c.asrModel || 'qwen3-asr-flash';
@@ -1545,7 +1651,100 @@ function renderPackOpts() {
     sel.value = keep && [...sel.options].some(o => o.value === keep) ? keep : ok.length ? 'auto' : '';
   }
 }
-const packOf = id => ({ music: $(`${id} [data-pk="music"]`).value, musicVolume: +$(`${id} [data-pk="vol"]`).value, flower: $(`${id} [data-pk="flower"]`).checked, cover: $(`${id} [data-pk="cover"]`).checked });
+const FSTYLES = [['yellow', '亮黄放大'], ['red', '醒目红'], ['green', '诺邦绿'], ['box', '黄字粗描边']];
+$$('[data-pk="fstyle"]').forEach(sel => { sel.innerHTML = FSTYLES.map(([k, n]) => `<option value="${k}">花字样式：${n}</option>`).join(''); });
+const packOf = id => {
+  const q = k => $(`${id} [data-pk="${k}"]`);
+  const p = { music: q('music').value, musicVolume: +q('vol').value / 100, flower: q('flower').checked, flowerStyle: q('fstyle')?.value || 'yellow', cover: q('cover').checked };
+  if (id === '#sPack' && SD.flower) p.flowerWords = SD.flower.words.filter(w => SD.flower.on.has(w));
+  if (q('c1')) p.coverLines = [q('c1').value, q('c2').value];
+  return p;
+};
+// 音乐音量：拖动显示百分比；试听时配音和音乐一起放，听的就是成片里的比例
+document.addEventListener('input', e => { const r = e.target.closest('[data-pk="vol"]'); if (r) r.closest('.packbox').querySelector('[data-pkv]').textContent = r.value + '%'; });
+let tryAudio = null;
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-pktry]'); if (!b) return;
+  const box = b.closest('.packbox'), sel = box.querySelector('[data-pk="music"]').value, ok = (S.music || []).filter(m => m.status !== 'off');
+  if (tryAudio) { tryAudio.forEach(a => a.pause()); tryAudio = null; b.textContent = '和配音一起试听'; return; }
+  const m = sel === 'auto' ? ok[Math.floor(Math.random() * ok.length)] : ok.find(x => x.id === sel);
+  if (!m) return toast('先选一首背景音乐');
+  const vid = box.id === 'sPack' ? $('#sVoice').value : ($$('[data-bvoice]:checked')[0]?.dataset.bvoice || S.config.voice);
+  const text = (box.id === 'sPack' ? (SD.segments[0]?.text || SD.paragraphs[0]?.text) : '') || '养殖的朋友们注意了，这几天天气变化大，有三件事今天就得做。';
+  b.disabled = true; b.textContent = '准备中…';
+  try {
+    const r = await api('POST', '/api/voices/preview', { text, id: vid });
+    const v = new Audio(r.url), mu = new Audio('/music/' + encodeURIComponent(m.file));
+    mu.volume = Math.min(1, +box.querySelector('[data-pk="vol"]').value / 100); mu.loop = true;
+    const live = box.querySelector('[data-pk="vol"]'), sync = () => { mu.volume = Math.min(1, +live.value / 100); }; live.addEventListener('input', sync);
+    tryAudio = [v, mu]; mu.play(); setTimeout(() => v.play(), 600);
+    v.onended = () => setTimeout(() => { mu.pause(); live.removeEventListener('input', sync); tryAudio = null; b.textContent = '和配音一起试听'; }, 1200);
+    b.textContent = '停止';
+  } catch (err) { toast(err.message); b.textContent = '和配音一起试听'; } finally { b.disabled = false; }
+});
+// 花字：推荐的词默认都花，点一下取消；也可以自己加词
+async function prepFlower() {
+  const text = SD.segments.map(x => x.text).join('') || SD.paragraphs.map(x => x.text).join('');
+  if (SD.flower && SD.flower.text === text) return renderFlower();
+  try {
+    const r = await api('POST', '/api/flower/suggest', { text, productId: $('#sProduct').value });
+    const keepOff = SD.flower ? new Set(SD.flower.words.filter(w => !SD.flower.on.has(w))) : new Set(), extra = SD.flower ? SD.flower.words.filter(w => !r.words.includes(w) && text.includes(w)) : [];
+    const words = [...r.words, ...extra];
+    SD.flower = { text, words, on: new Set(words.filter(w => !keepOff.has(w))) };
+  } catch { SD.flower = { text, words: [], on: new Set() }; }
+  renderFlower();
+}
+function renderFlower() {
+  const f = SD.flower, box = $('#sFlower'); if (!f) return;
+  box.classList.toggle('hide', !$('#sPack [data-pk="flower"]').checked);
+  box.innerHTML = `<div class="small muted" style="margin:6px 0">点词可以取消或恢复；最多每行三处</div><div class="presets">${f.words.map(w => `<button class="chipbtn" data-fw="${esc(w)}" aria-pressed="${f.on.has(w)}">${esc(w)}</button>`).join('') || '<span class="small muted">文案里没找到推荐的词，可以自己加</span>'}</div>
+    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input type="text" id="sFwAdd" placeholder="加一个要花的词，必须是文案里有的字" style="flex:1"><button class="btn tiny" id="sFwGo">加上</button></div>`;
+}
+$('#sFlower').addEventListener('click', e => {
+  const c = e.target.closest('[data-fw]'); const f = SD.flower; if (!f) return;
+  if (c) { const w = c.dataset.fw; f.on.has(w) ? f.on.delete(w) : f.on.add(w); c.setAttribute('aria-pressed', f.on.has(w)); return; }
+  if (e.target.closest('#sFwGo')) {
+    const w = $('#sFwAdd').value.trim(); if (!w) return;
+    if (!f.text.includes(w)) return toast('文案里没有「' + w + '」这几个字');
+    if (!f.words.includes(w)) f.words.push(w); f.on.add(w); renderFlower();
+  }
+});
+$('#sFlower').addEventListener('keydown', e => { if (e.target.id === 'sFwAdd' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('#sFwGo').click(); } });
+$('#sPack [data-pk="flower"]').addEventListener('change', () => renderFlower());
+$('#sPack [data-pk="cover"]').addEventListener('change', e => $('#sCoverTxt').classList.toggle('hide', !e.target.checked));
+async function prepCover() {
+  const c1 = $('#sPack [data-pk="c1"]'), c2 = $('#sPack [data-pk="c2"]'); if (c1.value || c2.value) return;
+  try { const r = await api('POST', '/api/cover/lines', { title: $('#sTitle').value, text: SD.paragraphs.map(p => p.text).join('') }); c1.value = r.lines[0] || ''; c2.value = r.lines[1] || ''; } catch {}
+}
+// 换封面：拖到想要的画面，改两行字，重新出图
+async function openCoverEditor(id) {
+  const j = S.jobs.find(x => x.id === id) || await api('GET', '/api/job?id=' + id); if (!j || j.status !== 'done') return;
+  const lines = j.pack?.coverLines || (await api('POST', '/api/cover/lines', { title: (j.title || '').replace(/^.{0,12}·\s*/, '') })).lines;
+  const w = document.createElement('div'); w.className = 'askmask';
+  w.innerHTML = `<div class="askbox coverbox" role="dialog" aria-modal="true"><label>换封面</label>
+    <div class="coverwrap"><div><video src="/outputs/${encodeURIComponent(j.output)}" muted playsinline preload="auto"></video>
+      <input type="range" min="0" max="${j.duration || 10}" step="0.1" value="${j.pack?.coverAt ?? 1.2}" data-ct style="width:100%"><div class="small muted">拖动选画面：<b data-ctv></b> 秒</div></div>
+      <div><img data-cimg src="${j.cover ? `/outputs/${encodeURIComponent(j.cover)}?v=${j.coverV || ''}` : ''}" alt="当前封面">
+      <label class="field" style="margin-top:10px"><span>第一行（黄字）</span><input type="text" data-c1 maxlength="12" value="${esc(lines[0] || '')}"></label>
+      <label class="field"><span>第二行（白字）</span><input type="text" data-c2 maxlength="12" value="${esc(lines[1] || '')}"></label></div></div>
+    <div class="small muted">封面用的是没加字幕的画面</div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-a="0">关闭</button><button class="btn primary" data-a="1">用这一帧出封面</button></div></div>`;
+  document.body.appendChild(w);
+  const v = w.querySelector('video'), r = w.querySelector('[data-ct]'), tv = w.querySelector('[data-ctv]');
+  const seek = () => { tv.textContent = (+r.value).toFixed(1); try { v.currentTime = +r.value; } catch {} };
+  r.addEventListener('input', seek); v.addEventListener('loadedmetadata', seek, { once: true });
+  w.addEventListener('click', async e => {
+    const b = e.target.closest('[data-a]'); if (!b && e.target !== w) return;
+    if (!b || b.dataset.a === '0') { w.remove(); return; }
+    b.disabled = true; b.textContent = '正在出图…';
+    try {
+      const res = await api('POST', '/api/cover', { id, at: +r.value, lines: [w.querySelector('[data-c1]').value, w.querySelector('[data-c2]').value] });
+      w.querySelector('[data-cimg]').src = `/outputs/${encodeURIComponent(res.cover)}?v=${res.coverV}`; toast('封面换好了'); refresh();
+    } catch (err) { toast(err.message, 5000); } finally { b.disabled = false; b.textContent = '用这一帧出封面'; }
+  });
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-coveredit]'); if (b) openCoverEditor(b.dataset.coveredit); });
+
 
 
 // ---------- 发布排期 ----------
@@ -1565,7 +1764,7 @@ function updateDue() {
 setInterval(updateDue, 60000);
 function planCard(j) {
   const sc = j.schedule || {}, accSel = `<select data-pf="account">${S.accounts.map(a => `<option value="${a.id}" ${a.id === (sc.account || j.account) ? 'selected' : ''}>${esc(accName(a.id))}</option>`).join('')}</select>`;
-  const img = j.cover ? `/outputs/${encodeURIComponent(j.cover)}` : '';
+  const img = j.cover ? `/outputs/${encodeURIComponent(j.cover)}?v=${j.coverV || ''}` : '';
   const due = sc.at && sc.at <= Date.now();
   return `<div class="plitem ${due ? 'due' : ''}" data-pl="${j.id}">
     <a class="plcov" href="/outputs/${encodeURIComponent(j.output)}" target="_blank" style="${img ? `background-image:url('${img}')` : ''}">${img ? '' : '▶'}</a>
@@ -1574,7 +1773,7 @@ function planCard(j) {
       <input type="text" data-pf="title" placeholder="发布标题（点「AI 写标题话题」自动写）" value="${esc(sc.title || '')}">
       <input type="text" data-pf="topics" placeholder="#话题1 #话题2" value="${esc(sc.topics || '')}">
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn tiny" data-pa="meta">AI 写标题话题</button><button class="btn tiny" data-pa="copy">复制标题和话题</button>
-        <a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载视频</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">下载封面</a>` : ''}
+        <a class="btn tiny" href="/outputs/${encodeURIComponent(j.output)}?dl=1">下载视频</a>${j.cover ? `<a class="btn tiny" href="/outputs/${encodeURIComponent(j.cover)}?dl=1">下载封面</a>` : ''}<button class="btn tiny" data-coveredit="${j.id}">换封面</button>
         <button class="btn tiny primary" data-pa="done">我已经发了</button><button class="btn tiny" data-pa="clear">取消排期</button></div>
     </div></div>`;
 }

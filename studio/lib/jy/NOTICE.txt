@@ -1,0 +1,4 @@
+本文件夹里的两个剪映草稿模板（draft_content_template.json、draft_meta_info.json）
+以及 lib/jianying.js 里草稿各字段的写法，来自开源项目 pyJianYingDraft：
+https://github.com/GuanYixuan/pyJianYingDraft
+按 Apache License 2.0 使用。剪映不提供官方草稿接口，这是社区整理的格式，剪映升级后可能需要跟着调整。

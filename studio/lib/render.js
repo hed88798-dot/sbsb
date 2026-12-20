@@ -35,22 +35,39 @@ export function subtitleChunks(text, maxLen = 14) {
 // 花字：字幕里的关键信息（产品名、用量数字、常见养殖词）换成黄色、稍大一点
 const FLOWER_TERMS = ['热应激', '拉稀', '腹泻', '咳喘', '呼吸道', '采食', '食欲', '产蛋率', '料肉比', '休药期', '免疫力', '应激', '掉膘', '长膘', '出栏', '饮水', '拌料', '混饮', '兑水', '小黄车', '消化', '肠道', '保温', '通风', '降温', '寄生虫', '驱虫', '产奶', '发情', '配种'];
 const NUM_UNIT = /\d+(?:\.\d+)?\s*(?:毫升|ml|mL|克|千克|公斤|斤|升|天|小时|次|倍|%|头|只|袋|瓶|吨)/g;
-function flower(line, keys) {
+// 花字样式（ASS 颜色是 BGR 顺序）
+export const FLOWER_STYLES = {
+  yellow: { name: '亮黄放大', tag: '\\c&H00D2FF&\\fscx112\\fscy112' },
+  red: { name: '醒目红', tag: '\\c&H3C3CFF&\\3c&HFFFFFF&\\fscx115\\fscy115' },
+  green: { name: '诺邦绿', tag: '\\c&H2AAE6A&\\3c&HFFFFFF&\\fscx112\\fscy112' },
+  box: { name: '黄字粗描边', tag: '\\c&H00E1FF&\\bord8\\fscx118\\fscy118' }
+};
+// 推荐做花字的词：产品名、常见养殖词、带单位的数字，按在文案里出现的顺序
+export function suggestFlower(text, product) {
+  const hits = [];
+  for (const k of [product?.short, product?.name, ...FLOWER_TERMS].filter(k => k && k.length >= 2)) { const i = text.indexOf(k); if (i >= 0 && !hits.some(h => h.w.includes(k))) hits.push({ w: k, i }); }
+  for (const m of text.matchAll(NUM_UNIT)) if (!hits.some(h => h.w === m[0])) hits.push({ w: m[0], i: m.index });
+  return hits.sort((a, b) => a.i - b.i).map(h => h.w);
+}
+// keys：要花的词；manual 为 true 时只花这些词，不再自动加数字。返回要花的位置
+export function flowerMarks(line, keys, { manual = false } = {}) {
   const marks = [];
   const add = (i, len) => { if (len > 0 && !marks.some(m => i < m.i + m.len && m.i < i + len)) marks.push({ i, len }); };
-  for (const k of keys) { if (!k || k.length < 2) continue; let i = line.indexOf(k); while (i >= 0) { add(i, k.length); i = line.indexOf(k, i + k.length); } }
-  for (const m of line.matchAll(NUM_UNIT)) add(m.index, m[0].length);
+  for (const k of [...(keys || [])].sort((a, b) => b.length - a.length)) { if (!k) continue; let i = line.indexOf(k); while (i >= 0) { add(i, k.length); i = line.indexOf(k, i + k.length); } }
+  if (!manual) for (const m of line.matchAll(NUM_UNIT)) add(m.index, m[0].length);
+  return marks.sort((a, b) => a.i - b.i).slice(0, manual ? 3 : 2); // 自动时一行最多两处，多了就花了；手动选的放宽到三处
+}
+function flower(line, keys, opt = {}) {
+  const marks = flowerMarks(line, keys, opt);
   if (!marks.length) return assEsc(line);
-  marks.sort((a, b) => a.i - b.i);
+  const tag = (FLOWER_STYLES[opt.style] || FLOWER_STYLES.yellow).tag;
   let out = '', p = 0;
-  for (const m of marks.slice(0, 2)) { // 一行最多两处，多了就花了
-    out += assEsc(line.slice(p, m.i)) + `{\\c&H00D2FF&\\fscx112\\fscy112}` + assEsc(line.slice(m.i, m.i + m.len)) + '{\\r}';
-    p = m.i + m.len;
-  }
+  for (const m of marks) { out += assEsc(line.slice(p, m.i)) + `{${tag}}` + assEsc(line.slice(m.i, m.i + m.len)) + '{\\r}'; p = m.i + m.len; }
   return out + assEsc(line.slice(p));
 }
+export { FLOWER_TERMS, PAD };
 
-function buildAss({ cfg, segments, total, approval, flowerKeys }) {
+function buildAss({ cfg, segments, total, approval, flowerKeys, flowerOpt }) {
   const W = cfg.width, H = cfg.height, fs1 = Math.round(W * 0.063), fs2 = Math.round(W * 0.03);
   const head = `[Script Info]
 ScriptType: v4.00+
@@ -77,18 +94,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     const chars = lines.reduce((a, l) => a + l.length, 0) || 1;
     const speak = Math.max(0.5, s.audioDur - PAD);
     let st = t;
-    for (const l of lines) { const d = speak * l.length / chars; ev.push(`Dialogue: 0,${assTime(st)},${assTime(st + d)},Sub,,0,0,0,,${flowerKeys ? flower(l, flowerKeys) : assEsc(l)}`); st += d; }
+    for (const l of lines) { const d = speak * l.length / chars; ev.push(`Dialogue: 0,${assTime(st)},${assTime(st + d)},Sub,,0,0,0,,${flowerKeys ? flower(l, flowerKeys, flowerOpt) : assEsc(l)}`); st += d; }
     t += s.dur;
   }
   return head + ev.join('\n') + '\n';
 }
 
 // 封面大字：最多两行、每行不超过 9 个字，黄白两色、粗描边，放在画面上三分之一
-function buildCoverAss(cfg, title) {
-  const W = cfg.width, H = cfg.height, fs = Math.round(W * 0.115);
+export function coverLines(title) {
   const t = String(title || '').replace(/[，。！？、,.!?：:；;「」"“”]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 18);
   const words = t.replace(/\s/g, '');
   const l1 = words.slice(0, Math.min(9, Math.ceil(words.length / 2))), l2 = words.slice(l1.length, l1.length + 9);
+  return [l1, l2];
+}
+function buildCoverAss(cfg, title, lines) {
+  const W = cfg.width, H = cfg.height;
+  const [l1, l2] = Array.isArray(lines) && lines.some(x => String(x || '').trim()) ? lines.map(x => String(x || '').trim().slice(0, 12)) : coverLines(title);
+  const fs = Math.round(W * (Math.max(l1.length, l2.length) > 9 ? 0.09 : 0.115));
   return `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n`
     + `Style: C1,${cfg.font},${fs},&H0000E1FF,&H0000E1FF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,${Math.round(fs * 0.09)},3,8,50,50,${Math.round(H * 0.16)},1\n`
     + `Style: C2,${cfg.font},${fs},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,${Math.round(fs * 0.09)},3,8,50,50,${Math.round(H * 0.16 + fs * 1.25)},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
@@ -195,8 +217,12 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
   onStep('加字幕、合成', 88);
   const approval = cfg.showApproval === false ? '' : product && job.nature !== 'kepu' ? product.approval : (product && job.showApproval ? product.approval : '');
   const pack = job.pack || {};
-  const flowerKeys = pack.flower === false ? null : [product?.short, product?.name, ...FLOWER_TERMS].filter(Boolean);
-  fs.writeFileSync(path.join(dir, 'subs.ass'), buildAss({ cfg, segments: segs, total, approval, flowerKeys }));
+  const manual = Array.isArray(pack.flowerWords);
+  const flowerKeys = pack.flower === false ? null : manual ? pack.flowerWords : [product?.short, product?.name, ...FLOWER_TERMS].filter(Boolean);
+  job.approvalText = approval || '';
+  fs.writeFileSync(path.join(dir, 'subs.ass'), buildAss({ cfg, segments: segs, total, approval, flowerKeys, flowerOpt: { manual, style: pack.flowerStyle } }));
+  // 给剪映草稿用：每句的起止时间
+  job.timeline = []; { let t0 = 0; for (const sg of segs) { job.timeline.push({ start: t0, dur: sg.dur, speak: Math.max(0.5, sg.audioDur - PAD) }); t0 += sg.dur; } }
   const safeTitle = (job.title || '成片').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 30);
   const outName = `${safeTitle}_${job.id}.mp4`;
   const vf = subsFilter(cfg, 'subs.ass', dir);
@@ -204,7 +230,7 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
   // 文件信息里写上「AI 生成合成」的标记（看不见，平台能识别）；画面上什么都不加
   const meta = ['-movflags', '+faststart+use_metadata_tags', '-metadata', `AIGC=${JSON.stringify({ Label: '1', ContentProducer: cfg.companyName || '', ProduceID: job.id })}`, '-metadata', 'comment=本视频含人工智能生成合成内容'];
   const inputs = ['-y', '-i', 'video.mp4', '-i', 'voice.wav', ...(music ? ['-stream_loop', '-1', '-i', music] : [])];
-  const vol = Math.min(0.5, Math.max(0.03, Number(pack.musicVolume) || 0.12));
+  const vol = Math.min(1, Math.max(0, Number(pack.musicVolume ?? 0.12)));
   const graph = music
     ? ['-filter_complex', `[0:v]${vf}[v];[2:a]volume=${vol},afade=t=out:st=${Math.max(0, total - 1.5).toFixed(2)}:d=1.5[bg];[1:a][bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`, '-map', '[v]', '-map', '[a]']
     : ['-vf', vf, '-map', '0:v', '-map', '1:a'];
@@ -214,15 +240,23 @@ export async function renderJob(cfg, job, { product, materials, voice, presenter
   // 封面：取开头一帧，大字写上标题，单独存一张图（发布时上传当封面，不进视频里）
   let cover = '';
   if (pack.cover !== false) {
-    try {
-      const title = String(pack.coverText || job.title || '').replace(/^.{0,12}·\s*/, '').trim();
-      fs.writeFileSync(path.join(dir, 'cover.ass'), buildCoverAss(cfg, title));
-      cover = outName.replace(/\.mp4$/, '.jpg');
-      await run(cfg.ffmpeg, ['-y', '-ss', Math.min(1.2, total / 2).toFixed(2), '-i', 'video.mp4', '-frames:v', '1', '-vf', `${subsFilter(cfg, 'cover.ass', dir)}`, '-q:v', '3', path.join(OUTPUTS, cover)], { cwd: dir });
-    } catch { cover = ''; }
+    try { cover = await makeCover(cfg, job, { outName, at: pack.coverAt, lines: pack.coverLines, total }); } catch { cover = ''; }
   }
   onStep('完成', 100);
   return { output: outName, cover, duration: Math.round(total * 10) / 10 };
+}
+
+// 封面：从没加字幕的画面里取一帧，写上大字，单独存一张图（发布时上传当封面，不进视频里）
+export async function makeCover(cfg, job, { outName, at, lines, total }) {
+  const dir = path.join(JOBS_DIR, job.id), src = fs.existsSync(path.join(dir, 'video.mp4')) ? 'video.mp4' : null;
+  if (!src) throw new Error('这条视频的中间文件已经清理了，没法重做封面');
+  const T = total || job.duration || 3;
+  const t = Number.isFinite(+at) && at !== null && at !== '' ? Math.max(0, Math.min(+at, T - 0.1)) : Math.min(1.2, T / 2);
+  const title = String(job.title || '').replace(/^.{0,12}·\s*/, '').trim();
+  fs.writeFileSync(path.join(dir, 'cover.ass'), buildCoverAss(cfg, title, lines));
+  const name = (outName || job.output).replace(/\.mp4$/, '') + '.jpg';
+  await run(cfg.ffmpeg, ['-y', '-ss', t.toFixed(2), '-i', src, '-frames:v', '1', '-vf', subsFilter(cfg, 'cover.ass', dir), '-q:v', '3', path.join(OUTPUTS, name)], { cwd: dir });
+  return name;
 }
 
 // 哪几句用数字人：纯数字人口播 = 每一句；数字人混剪 = 分镜表里开了「数字人」的镜头（旧版的「开头和结尾」按老规则）

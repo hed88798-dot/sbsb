@@ -13,7 +13,7 @@
   <aside class="rail">
     <div class="brand">
       <img class="brand-logo" src="/logo-mark.png" alt="">
-      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.3</span></small></div>
+      <div><b id="brandName">诺邦生物</b><small><span>短视频工作台</span> <span id="verTag">v3.4</span></small></div>
     </div>
     <nav class="nav" aria-label="主导航">
       <div class="nav-group">制作</div>
@@ -69,10 +69,10 @@
         <div class="wide2"><div class="packbox" id="bPack"><div class="q" style="margin-top:0">成片包装（背景音乐选「自动挑」时每条换一首）</div>
             <div class="grid2f" style="gap:10px">
               <label class="field" style="margin:0"><span>背景音乐</span><select data-pk="music"></select></label>
-              <label class="field" style="margin:0"><span>音乐音量</span><select data-pk="vol"><option value="0.07">小（几乎听不到）</option><option value="0.12" selected>中</option><option value="0.2">大</option></select></label>
+              <div class="field" style="margin:0"><span class="flabel">音乐音量 <b data-pkv>15%</b></span><div class="row" style="flex-wrap:nowrap"><input type="range" data-pk="vol" min="0" max="100" step="1" value="15" style="flex:1"><button class="btn tiny" data-pktry>和配音一起试听</button></div></div>
             </div>
-            <label class="row small" style="margin-top:8px"><input type="checkbox" data-pk="flower" checked style="width:auto">字幕关键词花字（产品名、用量数字、常见养殖词变黄放大）</label>
-            <label class="row small"><input type="checkbox" data-pk="cover" checked style="width:auto">自动出一张封面图（标题大字，发布时上传当封面）</label></div></div>
+            <div class="row small" style="margin-top:10px;gap:14px"><label class="row small"><input type="checkbox" data-pk="flower" checked style="width:auto">字幕关键词花字（产品名、用量数字、常见养殖词）</label><select data-pk="fstyle" style="width:auto;padding:4px 8px"></select></div>
+            <label class="row small"><input type="checkbox" data-pk="cover" checked style="width:auto">自动出一张封面图（标题大字，合成后可以在成片管理里换画面、改字）</label></div></div>
       </div>
       <div id="bPref" style="margin-top:16px"></div>
       <div class="step-foot"><span class="small muted" id="bEst"></span><button class="btn primary" id="bGen">生成这一批</button></div>
@@ -83,8 +83,8 @@
     <!-- ============ 单条精做 ============ -->
     <section class="page" id="page-studio">
       <div class="stepper" id="stepper">
-        <button data-step="1"><span class="n">1</span><span class="lbl"><b>文案</b><small>定方向、写文案、查风险</small></span></button>
-        <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>出片方式、每个镜头的画面</small></span></button>
+        <button data-step="1"><span class="n">1</span><span class="lbl"><b>文案</b><small>定方向和出片方式、写文案、查风险</small></span></button>
+        <button data-step="2"><span class="n">2</span><span class="lbl"><b>分镜</b><small>每个镜头的画面</small></span></button>
         <button data-step="3"><span class="n">3</span><span class="lbl"><b>配音</b><small>音色，用数字人时默认用形象绑定的</small></span></button>
         <button data-step="4"><span class="n">4</span><span class="lbl"><b>生成与预览</b><small>确认后出片</small></span></button>
       </div>
@@ -95,25 +95,24 @@
             <label class="field" style="margin:0"><span id="sProductLbl">讲哪个产品</span><select id="sProduct"></select></label>
             <div id="sBandWrap"><div class="q">目标时长</div><div class="seg-group" id="sBand"><button data-v="15-30">15–30 秒</button><button data-v="30-60" aria-pressed="true">30–60 秒</button><button data-v="60-90">60–90 秒</button></div></div>
             <label class="field" style="margin:0"><span>发到哪个账号</span><select id="sAccount"></select></label>
+            <div><div class="q">出片方式</div><div class="seg-group" id="sAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button></div><div class="small muted" id="sAvatarNote" style="margin-top:6px"></div></div>
+            <div id="sPresenterWrap" class="hide"><label class="field" style="margin:0"><span>数字人形象</span><select id="sPresenter"></select></label></div>
           </div>
         </div>
         <div id="sCopy" data-cfg="sCfg"></div>
         <div class="step-foot"><span></span><button class="btn primary" id="sGo">写文案</button></div>
         <div id="sEdit" class="hide" style="margin-top:16px">
           <div class="panel">
-            <div class="spread"><h3>文案</h3><div class="row"><button class="btn tiny" id="sSaveLib">存进文案库</button><button class="btn tiny" id="sAddPara">加一句</button></div></div>
+            <div class="spread"><div><h3 style="margin:0">文案</h3><div class="small muted">光标放在字后面按回车可拆成两句，句首按退格和上一句合并</div></div><div class="row"><button class="btn tiny" id="sSaveLib">存进文案库</button><button class="btn tiny" id="sAddPara">加一句</button></div></div>
             <div id="sVers" style="margin:10px 0"></div>
             <div id="sParas"></div>
-            <h3 style="margin-top:16px">发布前检查</h3>
-            <ul class="ck-list" id="sChecks"></ul>
+            <div class="spread" style="margin-top:16px"><h3 style="margin:0">发布前检查</h3><button class="btn tiny" id="sAiCheck">AI 按法规再审一遍</button></div>
+            <ul class="ck-list" id="sChecks"></ul><ul class="ck-list" id="sAiChecks"></ul>
           </div>
           <div class="step-foot"><span class="small muted">检查只是提醒，不会拦你。</span><button class="btn primary" id="toStep2">下一步：分镜</button></div>
         </div>
       </div>
       <div class="step" id="step2">
-        <div class="panel" style="margin-bottom:14px"><div class="avbar"><div><div class="q" style="margin-top:0">出片方式</div><div class="seg-group" id="sAvatar"><button data-v="none" aria-pressed="true">素材混剪</button><button data-v="mix">数字人混剪</button><button data-v="full">纯数字人口播</button></div></div>
-          <div id="sPresenterWrap" class="hide"><label class="field" style="margin:0"><span>数字人形象</span><select id="sPresenter"></select></label></div></div>
-          <div class="small muted" id="sAvatarNote" style="margin-top:8px"></div></div>
         <div class="panel"><div class="spread"><div><h3>分镜表</h3><p class="hint" style="margin:0">每个镜头都可以换画面、改画面要求、拆成两个或和下一个合并。改完文案想重来，点「重新出分镜」。</p></div><div class="row"><button class="btn tiny primary hide" id="sAiAll">AI 补画面</button><button class="btn tiny" id="sReassign">重新出分镜</button></div></div><div id="sShots" style="margin-top:10px"></div></div>
         <div class="step-foot"><button class="btn" data-back="1">上一步</button><button class="btn primary" id="toStep3">下一步：声音</button></div>
       </div>
@@ -134,10 +133,12 @@
             <div class="packbox" id="sPack"><div class="q" style="margin-top:0">成片包装</div>
             <div class="grid2f" style="gap:10px">
               <label class="field" style="margin:0"><span>背景音乐</span><select data-pk="music"></select></label>
-              <label class="field" style="margin:0"><span>音乐音量</span><select data-pk="vol"><option value="0.07">小（几乎听不到）</option><option value="0.12" selected>中</option><option value="0.2">大</option></select></label>
+              <div class="field" style="margin:0"><span class="flabel">音乐音量 <b data-pkv>15%</b></span><div class="row" style="flex-wrap:nowrap"><input type="range" data-pk="vol" min="0" max="100" step="1" value="15" style="flex:1"><button class="btn tiny" data-pktry>和配音一起试听</button></div></div>
             </div>
-            <label class="row small" style="margin-top:8px"><input type="checkbox" data-pk="flower" checked style="width:auto">字幕关键词花字（产品名、用量数字、常见养殖词变黄放大）</label>
-            <label class="row small"><input type="checkbox" data-pk="cover" checked style="width:auto">自动出一张封面图（标题大字，发布时上传当封面）</label></div>
+            <div class="row small" style="margin-top:10px;gap:14px"><label class="row small"><input type="checkbox" data-pk="flower" checked style="width:auto">字幕花字</label><select data-pk="fstyle" style="width:auto;padding:4px 8px"></select></div>
+            <div class="fwords" id="sFlower"></div>
+            <div class="row small" style="margin-top:10px;gap:14px"><label class="row small"><input type="checkbox" data-pk="cover" checked style="width:auto">出一张封面图</label><span class="muted">合成好以后可以换画面、改字</span></div>
+            <div class="grid2f" style="gap:10px;margin-top:6px" id="sCoverTxt"><label class="field" style="margin:0"><span>封面第一行（黄字）</span><input type="text" data-pk="c1" maxlength="12"></label><label class="field" style="margin:0"><span>封面第二行（白字）</span><input type="text" data-pk="c2" maxlength="12"></label></div></div>
             <button class="btn primary" id="sRender" style="margin-top:12px">合成视频</button></div>
           <div class="panel"><h3>预览</h3><div id="sPreview" class="small muted">合成后在这里播放。</div></div>
         </div>
@@ -358,6 +359,13 @@
     <!-- ============ 设置 ============ -->
     <section class="page" id="page-settings">
       <div class="panel" style="margin-bottom:16px"><div class="spread"><div><h3 style="margin:0">试用反馈</h3><div class="small muted" id="fbCount"></div></div><a class="btn" href="/api/feedback/export" download="试用反馈.txt">下载全部反馈</a></div></div>
+      <div class="panel" style="margin-bottom:16px"><h3>剪映</h3><p class="hint">成片可以导出成剪映草稿去精修，剪映导出后系统自动收回来。一般不用填，找不到时再填。</p>
+        <div class="grid2f">
+          <label class="field" style="margin:0"><span>剪映草稿位置（剪映「全局设置 → 草稿位置」里那个）</span><input type="text" id="setJyDraft"></label>
+          <label class="field" style="margin:0"><span>剪映导出位置（导出时选的文件夹）</span><input type="text" id="setJyExport"></label>
+        </div>
+        <div class="small muted" id="jyStatus" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="setJySave">保存</button><button class="btn" id="setJyScan">现在找一下剪映导出的成片</button></div></div>
       <div class="panel" style="margin-bottom:16px"><h3>阿里云百炼</h3><p class="hint">Key 只保存在这台电脑的 data 文件夹里。</p>
         <div class="grid2f">
           <label class="field" style="margin:0"><span>API Key（北京地域）</span><input type="password" id="setKey" autocomplete="off"></label>

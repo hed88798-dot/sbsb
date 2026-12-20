@@ -160,6 +160,17 @@ export async function fixSentences(cfg, items, product) {
   return items.map((x, i) => ({ ...x, fixed: String(f[i] || x.text) }));
 }
 
+// AI 审读：关键词查不出来的换说法（比如「百分之九十都好了」「用了就不用再操心」），按法规意思再看一遍
+export async function reviewCompliance(cfg, { text, product, nature }) {
+  if (!cfg.apiKey) return { items: [], mock: true };
+  const raw = await chat(cfg, [
+    { role: 'system', content: `你是兽药广告合规审核员，按《兽药广告审查发布规定》和《广告法》逐句审读下面这条短视频文案。关键词检查已经做过了，你重点找换了说法、意思上违规的地方：变相保证疗效或安全、变相说有效率或治愈率、借养殖户/专家/机构名义推荐、绝对化或暗示最好、贬低同类、超出说明书的适应症、和说明书不一致的用法用量或休药期、诱导超量或不按疗程用药。没把握的不要报。规则：\n${RULES_PROMPT}\n${product ? `产品：${product.name}；适应症：${product.indication || ''}；用法用量：${product.usage || ''}；休药期：${product.withdrawal || ''}` : ''}\n只输出 JSON：{"items":[{"level":"red 或 amber","quote":"原文里有问题的那几个字","problem":"一句话说明问题","suggest":"建议改成的说法"}]}，没问题就输出 {"items":[]}，最多 6 条。` },
+    { role: 'user', content: text }
+  ], { json: true, temperature: 0.2 });
+  const items = (parseJson(raw).items || []).filter(x => x && x.quote && x.problem).slice(0, 6).map(x => ({ level: x.level === 'red' ? 'red' : 'amber', quote: String(x.quote).slice(0, 40), problem: String(x.problem).slice(0, 80), suggest: String(x.suggest || '').slice(0, 80) }));
+  return { items };
+}
+
 // 参考视频转文字（通义千问语音识别，最长 5 分钟、10MB）
 export async function asr(cfg, audioFile) {
   if (!cfg.apiKey) throw new Error('模拟模式下不能转文字，请先在「设置」里填写百炼 API Key');

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { ROOT, DATA, MEDIA, OUTPUTS, JOBS_DIR, AVATAR_DIR, VOICE_DIR, load, save, newId, DEFAULT_CONFIG, DEFAULT_PRODUCTS } from './lib/store.js';
 import { check } from './lib/compliance.js';
 import * as ai from './lib/ai.js';
-import { renderJob, probeMaterial, grabFrames, subsFilter } from './lib/render.js';
+import * as jy from './lib/jianying.js';
+import { renderJob, probeMaterial, grabFrames, subsFilter, suggestFlower, makeCover, coverLines, FLOWER_STYLES } from './lib/render.js';
 import * as director from './lib/director.js';
 import * as h3 from './lib/h3.js';
 import * as lipsync from './lib/lipsync.js';
@@ -20,7 +21,7 @@ import * as review from './lib/review.js';
 import { parseTable } from './lib/table.js';
 import { SYSTEM_VOICES, findVoice, normId, cloneCreate, cloneStatus, cloneDelete, synth, designCreate, DESIGN_MODEL } from './lib/voices.js';
 
-export const VERSION = '3.3.0';
+export const VERSION = '3.4.0';
 const PORT = Number(process.env.PORT || 8686);
 const PUBLIC = path.join(ROOT, 'public');
 
@@ -302,7 +303,10 @@ async function pump() {
 function animalsOfText(text, product) { const s = (product?.animals || '') + (text || ''); return ['鸡', '鸭', '猪', '牛', '羊'].filter(a => s.includes(a)).slice(0, 2); }
 function normPack(p = {}) {
   let musicId = p.music === 'auto' ? pickMusic() : music.some(m => m.id === p.music) ? p.music : null;
-  return { musicId, musicVolume: Math.min(0.5, Math.max(0.03, Number(p.musicVolume) || 0.12)), flower: p.flower !== false, cover: p.cover !== false };
+  const v = Number(p.musicVolume);
+  const words = Array.isArray(p.flowerWords) ? [...new Set(p.flowerWords.map(w => String(w || '').trim()).filter(Boolean))].slice(0, 40) : undefined;
+  const lines = Array.isArray(p.coverLines) && p.coverLines.some(x => String(x || '').trim()) ? p.coverLines.slice(0, 2).map(x => String(x || '').trim().slice(0, 12)) : undefined;
+  return { musicId, musicVolume: Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.15, flower: p.flower !== false, flowerStyle: FLOWER_STYLES[p.flowerStyle] ? p.flowerStyle : 'yellow', ...(words ? { flowerWords: words } : {}), cover: p.cover !== false, ...(lines ? { coverLines: lines } : {}), ...(Number.isFinite(+p.coverAt) && p.coverAt !== '' && p.coverAt != null ? { coverAt: +p.coverAt } : {}) };
 }
 // 自动挑音乐：最近用得最少的那首，避免一批视频都是同一首
 function pickMusic() {
@@ -445,6 +449,28 @@ async function pollVoices() {
 }
 setInterval(() => { if (voices.some(x => x.status === 'DEPLOYING')) pollVoices(); }, 5000);
 
+// ---------- 剪映成片回流：导出到剪映的视频，剪映导出后自动收回来，替换成片（原来的留着） ----------
+async function importFromJianying(job, src, { move = false } = {}) {
+  const base = (job.originalOutput || job.output).replace(/\.mp4$/, ''), name = `${base}_剪映_${Date.now().toString(36)}.mp4`, dst = path.join(OUTPUTS, name);
+  const meta = ['-movflags', '+faststart+use_metadata_tags', '-metadata', `AIGC=${JSON.stringify({ Label: '1', ContentProducer: config.companyName || '', ProduceID: job.id })}`, '-metadata', 'comment=本视频含人工智能生成合成内容'];
+  try { await run(config.ffmpeg, ['-y', '-i', src, '-map', '0', '-c', 'copy', ...meta, dst]); } catch { fs.copyFileSync(src, dst); }
+  if (move) fs.rmSync(src, { force: true });
+  const dur = await (await import('./lib/ff.js')).duration(config, dst);
+  if (!(dur > 0.5)) { fs.rmSync(dst, { force: true }); throw new Error('这个视频文件读不出来'); }
+  if (!job.originalOutput) job.originalOutput = job.output;
+  else if (job.output !== job.originalOutput) fs.rmSync(path.join(OUTPUTS, job.output), { force: true }); // 再导一次时，上一版剪映成片换掉
+  job.output = name; job.duration = Math.round(dur * 10) / 10;
+  job.jy = { ...(job.jy || {}), status: 'back', importedAt: Date.now(), source: move ? '手动上传' : src };
+  save('jobs', jobs);
+}
+async function scanJianying() {
+  const wait = jobs.filter(j => j.jy?.status === 'editing'); if (!wait.length) return 0;
+  const hits = jy.findExports(config, wait.map(j => j.id)); let n = 0;
+  for (const j of wait) { const h = hits[j.id]; if (h && h.mtime > (j.jy.at || 0)) { try { await importFromJianying(j, h.file); n++; } catch {} } }
+  return n;
+}
+setInterval(() => { if (jobs.some(j => j.jy?.status === 'editing')) scanJianying().catch(() => {}); }, 15000);
+
 // 素材缺口：最近 14 天每个小类用了多少次 vs. 有几段
 function gaps() {
   const since = Date.now() - 14 * 86400000, used = {};
@@ -478,6 +504,8 @@ const routes = {
     if (typeof body.showApproval === 'boolean') next.showApproval = body.showApproval;
     if (typeof body.companyName === 'string' && body.companyName.trim()) next.companyName = body.companyName.trim().slice(0, 20);
     if (body.lipEngine && lipsync.ENGINES[body.lipEngine]) next.lipEngine = body.lipEngine;
+    if (typeof body.jyDraftDir === 'string') next.jyDraftDir = body.jyDraftDir.trim();
+    if (typeof body.jyExportDir === 'string') next.jyExportDir = body.jyExportDir.trim();
     if (body.frameModel) next.frameModel = ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'].includes(body.frameModel) ? body.frameModel : 'MiniMax-H3-Image';
     if (body.map) next.map = { ...next.map, ...body.map };
     if (body.storyboard) next.storyboard = body.storyboard === 'rule' ? 'rule' : 'ai';
@@ -974,6 +1002,39 @@ const routes = {
     save('jobs', jobs); return j;
   },
   'POST /api/rewrite': async body => ({ text: await ai.rewrite(config, { ...body, product: productById(body.productId) }), mock: !config.apiKey }),
+  'GET /api/jianying/status': async () => ({ draftRoot: jy.findDraftRoot(config), defaults: jy.defaultDraftRoots(), exportDirs: jy.exportDirs(config) }),
+  'POST /api/jianying/export': async body => {
+    const job = jobs.find(j => j.id === body.id); if (!job || job.status !== 'done') throw new Error('这条视频还没合成好');
+    const root = jy.findDraftRoot(config);
+    if (!root) throw new Error('这台电脑上没找到剪映的草稿文件夹。先安装并打开一次剪映专业版；如果在剪映里改过草稿位置，到「系统设置 → 剪映」里填一下');
+    const mu = music.find(m => m.id === job.pack?.musicId);
+    const r = await jy.exportDraft(config, job, { root, product: productById(job.productId), musicFile: mu ? path.join(MUSIC_DIR, mu.file) : null });
+    job.jy = { draft: r.name, path: r.path, status: 'editing', at: Date.now() }; save('jobs', jobs);
+    return { ...r, tip: '打开剪映专业版，在首页草稿里找「' + r.name + '」。改好后直接导出，文件名别改，系统会自动收回来' };
+  },
+  'POST /api/jianying/cancel': async body => { const job = jobs.find(j => j.id === body.id); if (job?.jy) { job.jy.status = 'cancelled'; save('jobs', jobs); } return { ok: true }; },
+  'POST /api/jianying/revert': async body => {
+    const job = jobs.find(j => j.id === body.id); if (!job?.originalOutput) throw new Error('这条没有剪映版');
+    if (job.output !== job.originalOutput) fs.rmSync(path.join(OUTPUTS, job.output), { force: true });
+    job.output = job.originalOutput; delete job.originalOutput; job.duration = Math.round((await (await import('./lib/ff.js')).duration(config, path.join(OUTPUTS, job.output))) * 10) / 10;
+    job.jy = { ...(job.jy || {}), status: 'reverted' }; save('jobs', jobs); return { ok: true };
+  },
+  'POST /api/jianying/scan': async () => ({ n: await scanJianying() }),
+  'POST /api/check/ai': async body => ai.reviewCompliance(config, { text: String(body.text || '').slice(0, 3000), product: productById(body.productId), nature: body.nature }),
+  'POST /api/flower/suggest': async body => ({ words: suggestFlower(String(body.text || ''), productById(body.productId)), styles: Object.entries(FLOWER_STYLES).map(([k, v]) => ({ id: k, name: v.name })) }),
+  'POST /api/cover': async body => {
+    const job = jobs.find(j => j.id === body.id); if (!job || job.status !== 'done') throw new Error('这条视频还没合成好');
+    const lines = Array.isArray(body.lines) ? body.lines.slice(0, 2).map(x => String(x || '')) : undefined;
+    job.cover = await makeCover(config, job, { at: body.at, lines });
+    job.coverV = Date.now(); job.pack = { ...(job.pack || {}), cover: true, coverAt: +body.at || 0, ...(lines ? { coverLines: lines } : {}) };
+    save('jobs', jobs); return { cover: job.cover, coverV: job.coverV };
+  },
+  'POST /api/cover/lines': async body => {
+    // 有文案时按句读取前两个短句当封面两行（不在词中间断开）；没有就按标题切
+    const cl = String(body.text || '').split(/[，。！？、,.!?；;：:\n]/).map(x => x.trim()).filter(x => x.length >= 2);
+    if (cl.length) return { lines: [cl[0].slice(0, 12), (cl[1] || '').slice(0, 12)] };
+    return { lines: coverLines(body.title) };
+  },
   'POST /api/check': async body => {
     const items = check(String(body.text || ''), productById(body.productId), body.nature);
     const st = body.paragraphs ? plan.simText(body.paragraphs) : String(body.text || '');
@@ -987,6 +1048,8 @@ const routes = {
     return { items, sim: { v: best.v, with: best.item ? best.item.head.slice(0, 20) : '' } };
   },
   'POST /api/assign': async body => {
+    // 纯数字人口播：画面全是数字人，不用配素材，按句子出镜头就行
+    if (body.avatarMode === 'full') return { segments: plan.splitSentences((body.paragraphs || []).filter(p => String(p.text || '').trim())).map(s => ({ ...s, materialId: null })), note: '纯数字人口播：每句都是数字人出镜', ai: false, mock: !config.apiKey };
     const r = await planVideo(body.paragraphs || [], { product: productById(body.productId), nature: body.nature, account: body.account || null, usage: plan.usageFrom(jobs), seed: jobs.length, shots: body.shots });
     return { segments: r.segments, note: r.note, ai: r.ai, mock: !config.apiKey };
   },
@@ -1063,6 +1126,7 @@ const routes = {
     if (prv) batch.forEach(it => { if (it.avatarMode !== 'none') it.voice = prv; });
     await limitAll(batch, 4, (it, i) => planItem(it, { product, nature, usage, seed: i * 5 + jobs.length }));
     batch.forEach(it => finishItem(it, { product, nature, pool, batch }));
+    if (config.apiKey) await limitAll(batch, 4, async it => { try { const r = await ai.reviewCompliance(config, { text: it.paragraphs.map(p => p.text).join(''), product, nature }); for (const x of r.items) (x.level === 'red' ? it.red : it.amber).push(`AI 审读：「${x.quote}」${x.problem}${x.suggest ? '（可改成：' + x.suggest + '）' : ''}`); } catch {} });
     overlapAll(batch);
     const skipped = accs.filter(a => !eligible.includes(a)).map(a => `${PLATS[a.plat]} · ${a.name}`);
     const general = materials.filter(m => m.status === 'ok' && m.cat !== 'product' && m.type !== 'image');
@@ -1164,6 +1228,14 @@ const server = http.createServer(async (req, res) => {
       } finally { try { fs.unlinkSync(src); } catch {} }
     }
     // 数字人形象：上传一张正面半身照
+    if (req.method === 'PUT' && url.pathname === '/api/jianying/import') {
+      const job = jobs.find(j => j.id === url.searchParams.get('id'));
+      if (!job || job.status !== 'done') { req.resume(); return req.on('end', () => sendJson(res, 400, { error: '找不到这条成片' })); }
+      const tmp = path.join(JOBS_DIR, `_jy_${Date.now()}.mp4`);
+      await new Promise((resolve, reject) => { const w = fs.createWriteStream(tmp); req.pipe(w); w.on('finish', resolve); w.on('error', reject); });
+      try { await importFromJianying(job, tmp, { move: true }); return sendJson(res, 200, { ok: true, output: job.output }); }
+      catch (e) { fs.rmSync(tmp, { force: true }); return sendJson(res, 400, { error: e.message }); }
+    }
     if (req.method === 'PUT' && url.pathname === '/api/music') {
       const name = String(url.searchParams.get('name') || 'music.mp3'), ext = (path.extname(name) || '.mp3').toLowerCase();
       if (!['.mp3', '.m4a', '.wav', '.aac', '.flac', '.ogg'].includes(ext)) { req.resume(); return req.on('end', () => sendJson(res, 400, { error: '只能上传 mp3、m4a、wav 这类音频文件' })); }
